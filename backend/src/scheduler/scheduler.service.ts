@@ -72,6 +72,8 @@ export class SchedulerService {
   private readonly devices = new Map<string, Map<string, number>>();
   /** `${userId}:${deviceId}` → 待取走的提醒 */
   private readonly queues = new Map<string, DueReminderDto[]>();
+  /** userId → 帳號資料被整批取代的次數；掃描途中被取代的使用者，本輪結果要丟掉。 */
+  private readonly userGenerations = new Map<string, number>();
   private scanning = false;
 
   constructor(private readonly prisma: PrismaService) {}
@@ -99,6 +101,9 @@ export class SchedulerService {
     // 也不該消耗 maxOccurrences 的次數（等同舊版「桌面 App 沒開就不會跳提醒」）。
     const onlineUserIds = [...this.devices.keys()];
     if (onlineUserIds.length === 0) return;
+    const generations = new Map(
+      onlineUserIds.map((id) => [id, this.userGenerations.get(id) ?? 0]),
+    );
 
     // 一次查完：提醒 + 規則 + 使用者時區 + 使用者顯示設定，避免 N+1
     const reminders = await this.prisma.reminder.findMany({
@@ -173,6 +178,9 @@ export class SchedulerService {
     }
 
     for (const { userId, dto } of fired) {
+      // 掃描期間該使用者的資料被取代：這些提醒可能已被刪除，不入佇列
+      if ((this.userGenerations.get(userId) ?? 0) !== generations.get(userId))
+        continue;
       this.enqueueForUser(userId, dto, nowMs);
     }
   }
@@ -218,6 +226,7 @@ export class SchedulerService {
 
   /** 清掉某使用者所有裝置佇列裡還沒被取走的提醒（帳號資料被整批取代時用）。 */
   forgetUserQueues(userId: string) {
+    this.userGenerations.set(userId, (this.userGenerations.get(userId) ?? 0) + 1);
     const prefix = `${userId}:`;
     for (const key of [...this.queues.keys()]) {
       if (key.startsWith(prefix)) this.queues.delete(key);

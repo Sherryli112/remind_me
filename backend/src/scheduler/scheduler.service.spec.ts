@@ -793,3 +793,31 @@ describe('SchedulerService.forgetUserQueues', () => {
     expect(svc.consumeDue('u10', 'd1')).toHaveLength(1);
   });
 });
+
+describe('SchedulerService 掃描途中帳號資料被取代', () => {
+  const fireAt = tpe(2026, 5, 20, 9, 0, 5);
+  const pollAt = fireAt.getTime() - 10_000;
+
+  it('被取代的使用者本輪觸發的提醒不入佇列，其他使用者照常', async () => {
+    const prisma = makePrisma([
+      fakeReminder('rA', 'userA'),
+      fakeReminder('rB', 'userB'),
+    ]);
+    const svc = new SchedulerService(prisma as any);
+    const realFindMany = prisma.reminder.findMany;
+    prisma.reminder.findMany = jest.fn(async (args: any) => {
+      const rows = await realFindMany(args);
+      svc.forgetUserQueues('userA'); // 模擬 replace 在掃描途中 commit
+      return rows;
+    });
+    svc.consumeDue('userA', 'dev-a', pollAt);
+    svc.consumeDue('userB', 'dev-b', pollAt);
+
+    await svc.checkDue(fireAt);
+
+    expect(svc.consumeDue('userA', 'dev-a', fireAt.getTime())).toEqual([]);
+    expect(
+      svc.consumeDue('userB', 'dev-b', fireAt.getTime()).map((d) => d.id),
+    ).toEqual(['rB']);
+  });
+});

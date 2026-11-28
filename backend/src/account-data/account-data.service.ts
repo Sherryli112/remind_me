@@ -17,6 +17,11 @@ export type ReplaceAccountDataResult = {
   timezone: string;
 };
 
+const CLOUD_DATA_CHANGED_BODY = {
+  code: 'CLOUD_DATA_CHANGED',
+  message: '雲端資料在確認後有變動，請重新確認',
+} as const;
+
 @Injectable()
 export class AccountDataService {
   constructor(
@@ -70,10 +75,7 @@ export class AccountDataService {
           groupCount !== expected.groupCount ||
           latestMs !== expectedMs
         ) {
-          throw new ConflictException({
-            code: 'CLOUD_DATA_CHANGED',
-            message: '雲端資料在確認後有變動，請重新確認',
-          });
+          throw new ConflictException(CLOUD_DATA_CHANGED_BODY);
         }
 
         // 2. 記下舊提醒 id（commit 後清 scheduler 狀態用）
@@ -83,8 +85,18 @@ export class AccountDataService {
         });
 
         // 3. 刪除這個使用者的提醒（規則 cascade）與群組
-        await tx.reminder.deleteMany({ where: { userId } });
-        await tx.group.deleteMany({ where: { userId } });
+        // 刪除筆數必須等於 expected：READ COMMITTED 下，檢查之後才 commit 的
+        // 資料會讓筆數對不上，此時丟 409 讓整個 transaction rollback
+        const deletedReminders = await tx.reminder.deleteMany({
+          where: { userId },
+        });
+        const deletedGroups = await tx.group.deleteMany({ where: { userId } });
+        if (
+          deletedReminders.count !== expected.reminderCount ||
+          deletedGroups.count !== expected.groupCount
+        ) {
+          throw new ConflictException(CLOUD_DATA_CHANGED_BODY);
+        }
 
         // 4. 群組：createdAt 依陣列順序遞增，雲端依 createdAt 排序時順序才會一致
         await tx.group.createMany({

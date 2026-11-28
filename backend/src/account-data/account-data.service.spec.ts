@@ -65,8 +65,9 @@ function makeFake() {
     group: {
       count: async ({ where }: any) => db.groups.filter(ofUser(where)).length,
       deleteMany: async ({ where }: any) => {
+        const before = db.groups.length;
         db.groups = db.groups.filter((g) => !ofUser(where)(g));
-        return { count: 0 };
+        return { count: before - db.groups.length };
       },
       createMany: async ({ data }: any) => {
         for (const d of data) {
@@ -418,6 +419,44 @@ describe('AccountDataService.replace', () => {
     await expect(svc.replace(A, body())).rejects.toThrow('boom');
     expect(db).toEqual(before);
     expect(scheduler.forgetReminder).not.toHaveBeenCalled();
+    expect(scheduler.forgetUserQueues).not.toHaveBeenCalled();
+  });
+
+  it('檢查之後、刪除之前另一個 session 新增了提醒 → 409，資料不變，scheduler 沒被呼叫', async () => {
+    const { db, tx, scheduler, svc } = setup();
+    const before = structuredClone(db);
+    const realFindMany = tx.reminder.findMany;
+    tx.reminder.findMany = async (args: any) => {
+      const rows = await realFindMany(args);
+      db.reminders.push({
+        id: 'rA-late',
+        title: '中途新增',
+        userId: A,
+        groupId: null,
+        sortOrder: 1,
+        updatedAt: new Date(),
+      });
+      return rows;
+    };
+    const err = await svc.replace(A, body()).catch((e) => e);
+    expect(err).toBeInstanceOf(ConflictException);
+    expect(err.getResponse().code).toBe('CLOUD_DATA_CHANGED');
+    expect(db).toEqual(before);
+    expect(scheduler.forgetReminder).not.toHaveBeenCalled();
+    expect(scheduler.forgetUserQueues).not.toHaveBeenCalled();
+  });
+
+  it('檢查之後、刪除之前另一個 session 新增了群組 → 409，資料不變', async () => {
+    const { db, tx, scheduler, svc } = setup();
+    const before = structuredClone(db);
+    const realFindMany = tx.reminder.findMany;
+    tx.reminder.findMany = async (args: any) => {
+      const rows = await realFindMany(args);
+      db.groups.push({ id: 'gA-late', name: '中途新增', userId: A, createdAt: T0 });
+      return rows;
+    };
+    await expect(svc.replace(A, body())).rejects.toBeInstanceOf(ConflictException);
+    expect(db).toEqual(before);
     expect(scheduler.forgetUserQueues).not.toHaveBeenCalled();
   });
 
