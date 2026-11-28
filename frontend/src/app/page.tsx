@@ -43,6 +43,7 @@ import {
   ArrowLeft,
   BellPlus,
   BellRing,
+  CloudUpload,
   HardDrive,
   KeyRound,
   ListTodo,
@@ -76,10 +77,27 @@ import {
   logout,
   onModeChanged,
   refreshAccessToken,
+  setStoredAuth,
   syncSessionToRust,
 } from '../lib/auth';
 import { localInputToIso } from '../lib/dateInput';
-import { loginConfirmText, logoutConfirmText } from '../lib/modeText';
+import {
+  MOVE_TO_CLOUD_ARCHIVE_FAILED_TEXT,
+  MOVE_TO_CLOUD_CHANGED_TEXT,
+  MOVE_TO_CLOUD_CONFIRM_LABEL,
+  MOVE_TO_CLOUD_INTRO,
+  MOVE_TO_CLOUD_READ_FAILED_TEXT,
+  MOVE_TO_CLOUD_TITLE,
+  loginConfirmText,
+  logoutConfirmText,
+  moveToCloudButtonLabel,
+  moveToCloudDoneText,
+  moveToCloudInvalidText,
+  moveToCloudWarningLines,
+  sessionExpiredTitle,
+} from '../lib/modeText';
+import { runMoveToCloud } from '../lib/moveToCloud';
+import { createMoveToCloudDeps, readLocalCounts } from '../lib/moveToCloudDeps';
 import { isTauri } from '../lib/platform';
 import { useIsMobile } from '../lib/platformHooks';
 
@@ -180,6 +198,9 @@ export default function Home() {
   const modeRef = useRef<AppMode | null>(null);
   const [authUser, setAuthUser] = useState<AuthUser | null>(null);
   const [changePasswordOpen, setChangePasswordOpen] = useState(false);
+  // 桌面 App 登入後，這台電腦本機還有多少資料可以搬到雲端帳號（null = 不顯示入口）
+  const [localCounts, setLocalCounts] = useState<{ reminders: number; groups: number } | null>(null);
+  const [moving, setMoving] = useState(false);
   // 桌面 App 的登入在背景失效時，切回本機模式並顯示這個提示
   const [sessionExpired, setSessionExpired] = useState(false);
   const [form, setForm] = useState<FormState>(DEFAULT_FORM);
@@ -273,6 +294,13 @@ export default function Home() {
     setMode(nextMode);
     setAuthUser(getStoredAuth()?.user ?? null);
     if (nextMode === 'cloud') setSessionExpired(false);
+    if (nextMode === 'cloud' && isTauri()) {
+      void readLocalCounts().then((counts) => {
+        if (modeRef.current === 'cloud') setLocalCounts(counts);
+      });
+    } else {
+      setLocalCounts(null);
+    }
     if (switched) {
       // 另一個模式的資料 id 對不上，編輯中的內容與草稿都不能沿用
       setEditingId(null);
@@ -370,6 +398,7 @@ export default function Home() {
   }, [authUser, router]);
 
   function handleLogout() {
+    if (moving) return;
     modals.openConfirmModal({
       title: '登出',
       children: (
@@ -392,6 +421,95 @@ export default function Home() {
         router.replace('/login');
       },
     });
+  }
+
+  /** 把本機資料搬到目前登入的雲端帳號：警告 → 取代雲端 → 封存本機。流程邏輯在 moveToCloud.ts。 */
+  async function handleMoveToCloud() {
+    if (!authUser || moving) return;
+    setMoving(true);
+    try {
+      const deps = createMoveToCloudDeps({
+        confirmWarning: (summary) =>
+          new Promise<boolean>((resolve) => {
+            let settled = false;
+            const settle = (v: boolean) => {
+              if (settled) return;
+              settled = true;
+              resolve(v);
+            };
+            modals.openConfirmModal({
+              title: MOVE_TO_CLOUD_TITLE,
+              children: (
+                <Stack gap={4}>
+                  <Text size="sm">{MOVE_TO_CLOUD_INTRO}</Text>
+                  <ul style={{ margin: 0, paddingLeft: '1.25rem' }}>
+                    {moveToCloudWarningLines(summary).map((line) => (
+                      <li key={line}>
+                        <Text size="sm">{line}</Text>
+                      </li>
+                    ))}
+                  </ul>
+                </Stack>
+              ),
+              labels: { confirm: MOVE_TO_CLOUD_CONFIRM_LABEL, cancel: '取消' },
+              confirmProps: { color: 'red' },
+              onConfirm: () => settle(true),
+              onCancel: () => settle(false),
+              onClose: () => settle(false),
+            });
+          }),
+        showInvalid: (report) => {
+          const text = moveToCloudInvalidText(report);
+          modals.open({
+            title: text.title,
+            children: (
+              <Stack gap="sm">
+                <ul style={{ margin: 0, paddingLeft: '1.25rem' }}>
+                  {text.lines.map((line, i) => (
+                    <li key={i}>
+                      <Text size="sm">{line}</Text>
+                    </li>
+                  ))}
+                </ul>
+                <Text size="sm">{text.footer}</Text>
+                <Group justify="flex-end">
+                  <Button onClick={() => modals.closeAll()}>知道了</Button>
+                </Group>
+              </Stack>
+            ),
+          });
+        },
+        onCloudChanged: () => setMessage({ text: MOVE_TO_CLOUD_CHANGED_TEXT, tone: 'error' }),
+      });
+      const outcome = await runMoveToCloud(deps, {
+        email: authUser.email,
+        accountTimeZone: authUser.timezone,
+        localTimeZone: Intl.DateTimeFormat().resolvedOptions().timeZone || authUser.timezone,
+      });
+      if (outcome.kind === 'done') {
+        setMessage({ text: moveToCloudDoneText(outcome.result.reminders), tone: 'success' });
+        setLocalCounts({ reminders: 0, groups: 0 });
+        const auth = getStoredAuth();
+        if (auth) {
+          const user = { ...auth.user, timezone: outcome.result.timezone };
+          setStoredAuth({ ...auth, user });
+          setAuthUser(user);
+        }
+      } else if (outcome.kind === 'archive-failed') {
+        setMessage({ text: `${MOVE_TO_CLOUD_ARCHIVE_FAILED_TEXT}（${outcome.message}）`, tone: 'error' });
+      } else if (outcome.kind === 'failed') {
+        setMessage({
+          text: outcome.stage === 'read' ? MOVE_TO_CLOUD_READ_FAILED_TEXT : outcome.message,
+          tone: 'error',
+        });
+      }
+      // 除了 busy 以外，讓主畫面跟警告裡看到的雲端資料一致
+      if (outcome.kind !== 'busy') await loadAll();
+    } catch (err) {
+      setMessage({ text: err instanceof Error ? err.message : String(err), tone: 'error' });
+    } finally {
+      setMoving(false);
+    }
   }
 
   /** 本機模式 → 登入。登入後只顯示雲端資料，本機提醒保留但不顯示，先跟使用者說清楚。 */
@@ -1097,7 +1215,7 @@ export default function Home() {
       mb="md"
       withCloseButton
       onClose={() => setSessionExpired(false)}
-      title="登入已過期，目前顯示本機提醒"
+      title={sessionExpiredTitle(reminders.length)}
     >
       <Group gap="sm" justify="space-between" wrap="nowrap">
         <Text size="sm">雲端帳號的提醒不會在這台電腦跳出，重新登入後就會恢復。</Text>
@@ -1378,6 +1496,9 @@ export default function Home() {
     </Stack>
   );
 
+  const showMoveToCloud =
+    authUser !== null && localCounts !== null && (localCounts.reminders > 0 || localCounts.groups > 0);
+
   // 修改密碼（只在已登入時有入口）；成功後其他裝置登出、這台換成新 token
   const changePasswordModal = (
     <ChangePasswordModal
@@ -1583,6 +1704,21 @@ export default function Home() {
             {authUser ? (
               sidebarCollapsed ? (
                 <>
+                  {showMoveToCloud ? (
+                    <Tooltip label={moveToCloudButtonLabel(localCounts.reminders)} position="right">
+                      <ActionIcon
+                        variant="subtle"
+                        color="indigo"
+                        size="md"
+                        loading={moving}
+                        disabled={moving}
+                        onClick={() => void handleMoveToCloud()}
+                        aria-label={moveToCloudButtonLabel(localCounts.reminders)}
+                      >
+                        <CloudUpload size={16} />
+                      </ActionIcon>
+                    </Tooltip>
+                  ) : null}
                   <Tooltip label="修改密碼" position="right">
                     <ActionIcon
                       variant="subtle"
@@ -1595,13 +1731,27 @@ export default function Home() {
                     </ActionIcon>
                   </Tooltip>
                   <Tooltip label="登出" position="right">
-                    <ActionIcon variant="subtle" color="gray" size="md" onClick={handleLogout} aria-label="登出">
+                    <ActionIcon variant="subtle" color="gray" size="md" onClick={handleLogout} disabled={moving} aria-label="登出">
                       <LogOut size={16} />
                     </ActionIcon>
                   </Tooltip>
                 </>
               ) : (
                 <>
+                {showMoveToCloud ? (
+                  <Button
+                    variant="light"
+                    color="indigo"
+                    size="xs"
+                    fullWidth
+                    loading={moving}
+                    disabled={moving}
+                    leftSection={<CloudUpload size={14} />}
+                    onClick={() => void handleMoveToCloud()}
+                  >
+                    {moveToCloudButtonLabel(localCounts.reminders)}
+                  </Button>
+                ) : null}
                 <Button
                   variant="subtle"
                   color="gray"
@@ -1618,6 +1768,7 @@ export default function Home() {
                   size="xs"
                   fullWidth
                   leftSection={<LogOut size={14} />}
+                  disabled={moving}
                   onClick={handleLogout}
                 >
                   登出
