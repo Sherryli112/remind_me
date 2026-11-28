@@ -407,6 +407,7 @@ API 位址在**編譯時**決定：Rust 讀 `REMINDME_API_BASE_URL`、前端讀 
 |---------|------|
 | `set_session` / `clear_session` | 設定 / 清除登入 session（同時決定本機 / 雲端模式） |
 | `local_api` | 本機模式的 API：`{ method, path, body }` → `{ status, body }` |
+| `archive_local_data` | 雲端取代成功後呼叫：`VACUUM INTO` 備份 `local.db.uploaded-YYYYMMDD-HHMMSS` 再清空本機資料表，回傳備份檔名 |
 | `get_autostart` / `set_autostart` | 開機自動啟動 |
 | `get_pending_reminders` | 取得待顯示的提醒（彈窗重新載入時用） |
 | `acknowledge_reminder` | 前端處理完一則提醒後從 pending 移除 |

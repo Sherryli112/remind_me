@@ -164,6 +164,7 @@ pub fn run() {
             session::set_session,
             session::clear_session,
             local_api::local_api,
+            local_store::archive_local_data,
             get_autostart,
             set_autostart,
             get_pending_reminders,

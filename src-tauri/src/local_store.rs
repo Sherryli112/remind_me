@@ -652,6 +652,47 @@ pub fn load_display(conn: &Connection) -> rusqlite::Result<Option<DisplayRow>> {
     .optional()
 }
 
+/// 把 local.db 用 VACUUM INTO 另存成 `local.db.uploaded-YYYYMMDD-HHMMSS`（已存在就加 -2、-3…），
+/// 備份成功後才在一個 transaction 裡清空所有資料表並清掉 fired。回傳備份檔名（不含路徑）。
+/// 連線全程不關閉，local.db 不改名、不刪除。備份失敗時資料完全不動。
+pub fn archive_local_db(db: &mut LocalDb, data_dir: &Path) -> Result<String, String> {
+    let base = format!("local.db.uploaded-{}", chrono::Local::now().format("%Y%m%d-%H%M%S"));
+    let mut name = base.clone();
+    let mut n = 2;
+    while data_dir.join(&name).exists() {
+        name = format!("{base}-{n}");
+        n += 1;
+    }
+    let backup_path = data_dir.join(&name);
+    let path_str = backup_path.to_str().ok_or_else(|| "備份路徑無法使用".to_string())?;
+    db.conn
+        .execute("VACUUM INTO ?1", [path_str])
+        .map_err(|e| format!("備份本機資料失敗：{e}"))?;
+
+    let mut clear = || -> rusqlite::Result<()> {
+        let tx = db.conn.transaction()?;
+        for table in ["RecurrenceRule", "Reminder", "Group", "MascotImage", "DisplaySetting"] {
+            tx.execute(&format!(r#"DELETE FROM "{table}""#), [])?;
+        }
+        tx.commit()
+    };
+    clear().map_err(|e| format!("清空本機資料失敗：{e}"))?;
+    db.fired.clear();
+    Ok(name)
+}
+
+#[tauri::command]
+pub fn archive_local_data(
+    app: tauri::AppHandle,
+    store: tauri::State<'_, LocalStore>,
+) -> Result<String, String> {
+    use tauri::Manager;
+    let data_dir = app.path().app_data_dir().map_err(|e| e.to_string())?;
+    let mut guard = store.0.lock().unwrap_or_else(|e| e.into_inner());
+    let db = guard.as_mut().ok_or_else(|| "本機資料庫無法使用".to_string())?;
+    archive_local_db(db, &data_dir)
+}
+
 pub fn new_id() -> String {
     uuid::Uuid::new_v4().to_string()
 }
@@ -892,5 +933,83 @@ pub(crate) mod tests {
         assert!(dir.join(LEGACY_DB_FILE).exists());
         drop(conn);
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    // ── archive_local_db ────────────────────────────────────────────────────
+
+    fn seed_archive_rows(conn: &Connection) {
+        conn.execute_batch(
+            r#"
+            INSERT INTO "Group" VALUES ('g1', '工作', 1);
+            INSERT INTO "Reminder" ("id","title","groupId","createdAt","updatedAt") VALUES ('r1','單次','g1',1,1);
+            INSERT INTO "RecurrenceRule" ("id","ruleMode","reminderId") VALUES ('rule1','weekly_day','r1');
+            INSERT INTO "DisplaySetting" ("id") VALUES ('d1');
+            "#,
+        )
+        .unwrap();
+    }
+
+    fn count(conn: &Connection, table: &str) -> i64 {
+        conn.query_row(&format!(r#"SELECT COUNT(*) FROM "{table}""#), [], |r| r.get(0)).unwrap()
+    }
+
+    const ARCHIVE_TABLES: [&str; 5] = ["Group", "Reminder", "RecurrenceRule", "DisplaySetting", "MascotImage"];
+
+    #[test]
+    fn archive_backs_up_then_clears_all_tables() {
+        let dir = temp_dir("archive");
+        let mut db = LocalDb::new(open(&dir.join(LOCAL_DB_FILE)).unwrap());
+        seed_archive_rows(&db.conn);
+        db.fired.insert("r1-w".into(), 1);
+
+        let name = archive_local_db(&mut db, &dir).unwrap();
+        assert!(name.starts_with("local.db.uploaded-"));
+        assert!(!name.contains('/') && !name.contains('\\'));
+
+        let backup = Connection::open(dir.join(&name)).unwrap();
+        assert_eq!(count(&backup, "Group"), 1);
+        assert_eq!(count(&backup, "Reminder"), 1);
+        assert_eq!(count(&backup, "RecurrenceRule"), 1);
+        assert_eq!(count(&backup, "DisplaySetting"), 1);
+
+        for t in ARCHIVE_TABLES {
+            assert_eq!(count(&db.conn, t), 0, "{t}");
+        }
+        assert!(db.fired.is_empty());
+        assert!(dir.join(LOCAL_DB_FILE).exists());
+
+        db.conn
+            .execute(
+                r#"INSERT INTO "Reminder" ("id","title","createdAt","updatedAt") VALUES ('r2','新',1,1)"#,
+                [],
+            )
+            .unwrap();
+        assert_eq!(count(&db.conn, "Reminder"), 1);
+    }
+
+    #[test]
+    fn archive_twice_in_same_second_uses_distinct_backup_names() {
+        let dir = temp_dir("archive-twice");
+        let mut db = LocalDb::new(open(&dir.join(LOCAL_DB_FILE)).unwrap());
+        let a = archive_local_db(&mut db, &dir).unwrap();
+        let b = archive_local_db(&mut db, &dir).unwrap();
+        assert_ne!(a, b);
+        assert!(dir.join(&a).exists());
+        assert!(dir.join(&b).exists());
+    }
+
+    #[test]
+    fn archive_leaves_data_untouched_when_backup_fails() {
+        let dir = temp_dir("archive-fail");
+        let mut db = LocalDb::new(open(&dir.join(LOCAL_DB_FILE)).unwrap());
+        seed_archive_rows(&db.conn);
+        db.fired.insert("r1-w".into(), 1);
+
+        let missing = dir.join("no-such-dir");
+        assert!(archive_local_db(&mut db, &missing).is_err());
+        assert_eq!(count(&db.conn, "Group"), 1);
+        assert_eq!(count(&db.conn, "Reminder"), 1);
+        assert_eq!(count(&db.conn, "RecurrenceRule"), 1);
+        assert_eq!(db.fired.len(), 1);
     }
 }
