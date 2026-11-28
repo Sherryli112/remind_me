@@ -5,6 +5,7 @@ import {
   moveToCloudButtonLabel,
   moveToCloudInvalidText,
   moveToCloudDoneText,
+  MOVE_TO_CLOUD_SESSION_LOST_TEXT,
   sessionExpiredTitle,
 } from './modeText';
 
@@ -94,5 +95,9 @@ describe('搬到雲端文字', () => {
     expect(moveToCloudDoneText(18)).toBe('已搬移 18 則提醒到雲端帳號，本機資料已清空');
     expect(sessionExpiredTitle(3)).toBe('登入已過期，目前顯示本機提醒');
     expect(sessionExpiredTitle(0)).toBe('登入已過期，請重新登入以查看雲端提醒');
+  });
+
+  it('搬移途中登入過期文字', () => {
+    expect(MOVE_TO_CLOUD_SESSION_LOST_TEXT).toBe('登入已過期，請重新登入後再搬移');
   });
 });

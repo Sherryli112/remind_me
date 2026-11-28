@@ -15,10 +15,10 @@
 	#   backend/src/**/*.controller.ts 每多一個 @Controller('xxx')，就要加上 /xxx 與 /xxx/*，
 	#   否則那個 API 會被當成前端頁面，回 404 HTML。
 	# 目前的來源：
-	#   @Controller('auth' | 'reminders' | 'groups' | 'display-settings' | 'scheduler')
+	#   @Controller('auth' | 'reminders' | 'groups' | 'display-settings' | 'scheduler' | 'account/data')
 	#   app.controller.ts 的 GET /health（GET / 改由網頁版提供）
 	#   main.ts 的 Swagger：/docs（UI 與靜態檔在 /docs/*）、/docs-json、/docs-yaml
-	@api path /auth /auth/* /reminders /reminders/* /groups /groups/* /display-settings /display-settings/* /scheduler /scheduler/* /health /docs /docs/* /docs-json /docs-yaml
+	@api path /account /account/* /auth /auth/* /reminders /reminders/* /groups /groups/* /display-settings /display-settings/* /scheduler /scheduler/* /health /docs /docs/* /docs-json /docs-yaml
 
 	handle @api {
 		# Caddy 會自動帶上 X-Forwarded-For / X-Forwarded-Proto

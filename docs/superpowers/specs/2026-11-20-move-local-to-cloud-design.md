@@ -264,3 +264,8 @@ transaction commit 之後：對第 2 步的每個舊 id 呼叫 `SchedulerService
 - 後端除了比對 `expected`，取代時也比對各表 `deleteMany` 的刪除筆數；排程器掃描中若使用者被取代，不會把該使用者加入佇列。
 - 「無法搬移」對話框的每一行直接顯示後端回傳的訊息（不另外改寫）。
 - `archive_local_data` 實作在 `local_store.rs`。
+- 流程結束後主畫面才透過 `loadAll` 重新整理（不是在中途重讀雲端時更新）；完成訊息在 `loadAll` 之後才顯示，避免被重新載入的錯誤訊息蓋掉。
+- 2mb JSON body 上限是全域設定（`configureApp`），不是只針對單一路由。
+- 正式環境需要 Caddy 的 `/account` 與 `/account/*` 路由（`deploy/Caddyfile`），否則請求會落到靜態網頁處理而 404。
+- PUT 200 的回應內容會先檢查形狀與筆數（`parseReplaceResult`），符合才封存本機資料。
+- 警告畫面顯示的「原時區」來自 `/auth/me` 的帳號時區（不是登入時存下的值）；後端寫入時區前會先 `normalizeTimeZone`。

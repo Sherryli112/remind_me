@@ -486,6 +486,9 @@ export default function Home() {
         accountTimeZone: authUser.timezone,
         localTimeZone: Intl.DateTimeFormat().resolvedOptions().timeZone || authUser.timezone,
       });
+      // 先重新載入（loadAll 失敗會 setMessage），再設定結果訊息，避免唯一的確認訊息被蓋掉。
+      // 除了 busy 以外，讓主畫面跟警告裡看到的雲端資料一致
+      if (outcome.kind !== 'busy') await loadAll();
       if (outcome.kind === 'done') {
         setMessage({ text: moveToCloudDoneText(outcome.result.reminders), tone: 'success' });
         setLocalCounts({ reminders: 0, groups: 0 });
@@ -503,8 +506,6 @@ export default function Home() {
           tone: 'error',
         });
       }
-      // 除了 busy 以外，讓主畫面跟警告裡看到的雲端資料一致
-      if (outcome.kind !== 'busy') await loadAll();
     } catch (err) {
       setMessage({ text: err instanceof Error ? err.message : String(err), tone: 'error' });
     } finally {

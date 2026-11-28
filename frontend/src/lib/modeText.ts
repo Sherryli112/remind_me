@@ -69,6 +69,7 @@ export function moveToCloudDoneText(reminders: number): string {
 }
 
 export const MOVE_TO_CLOUD_ARCHIVE_FAILED_TEXT = '雲端已更新，但清除本機資料失敗';
+export const MOVE_TO_CLOUD_SESSION_LOST_TEXT = '登入已過期，請重新登入後再搬移';
 export const MOVE_TO_CLOUD_CHANGED_TEXT = '雲端資料剛剛有變動，請重新確認';
 export const MOVE_TO_CLOUD_READ_FAILED_TEXT = '無法讀取雲端或本機資料，請確認網路連線後再試';
 

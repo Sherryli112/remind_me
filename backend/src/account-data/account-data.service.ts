@@ -8,6 +8,7 @@ import { Prisma } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { SchedulerService } from '../scheduler/scheduler.service';
 import { AccountDataBodyDto } from './dto/account-data.dto';
+import { normalizeTimeZone } from '../common/timezone';
 import { validateAccountData } from './account-data.validation';
 
 export type ReplaceAccountDataResult = {
@@ -54,6 +55,7 @@ export class AccountDataService {
     });
     const baseTime = Date.now();
 
+    const timezone = normalizeTimeZone(data.timezone) ?? data.timezone;
     const oldReminderIds = await this.prisma.$transaction(
       async (tx) => {
         // 1. 確認雲端資料沒有在使用者確認後變動
@@ -171,7 +173,7 @@ export class AccountDataService {
         // 7. 時區
         await tx.user.update({
           where: { id: userId },
-          data: { timezone: data.timezone },
+          data: { timezone: timezone },
         });
 
         return old.map((r) => r.id);
@@ -187,7 +189,7 @@ export class AccountDataService {
       groups: data.groups.length,
       reminders: data.reminders.length,
       displaySetting: data.displaySetting !== null,
-      timezone: data.timezone,
+      timezone: timezone,
     };
   }
 }

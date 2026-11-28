@@ -468,6 +468,13 @@ describe('AccountDataService.replace', () => {
     expect(scheduler.forgetUserQueues).toHaveBeenCalledWith(A);
   });
 
+  it('時區先正規化再儲存，回傳的 timezone 也是正規化後的值', async () => {
+    const { db, svc } = setup();
+    const res = await svc.replace(A, body({ timezone: 'america/new_york' }));
+    expect(db.users.find((u) => u.id === A)?.timezone).toBe('America/New_York');
+    expect(res.timezone).toBe('America/New_York');
+  });
+
   it('回傳 { groups, reminders, displaySetting, timezone }', async () => {
     const { svc } = setup();
     await expect(svc.replace(A, body())).resolves.toEqual({

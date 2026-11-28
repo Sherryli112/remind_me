@@ -1,14 +1,15 @@
 // 把本機資料搬到雲端的 IO：讀本機（直接呼叫 Rust local_api，不能走 apiFetch，雲端模式它會打雲端）、
 // 讀雲端、validate / replace、封存本機。流程邏輯在 moveToCloud.ts。
 import { apiFetch } from './apiBase';
-import { getTauriInvoke } from './auth';
+import { getMode, getTauriInvoke } from './auth';
+import { MOVE_TO_CLOUD_SESSION_LOST_TEXT } from './modeText';
 import {
   parseInvalidAccountData,
+  parseReplaceResult,
   type AccountDataPayload,
   type CloudSnapshot,
   type LocalSnapshot,
   type MoveToCloudDeps,
-  type ReplaceResult,
 } from './moveToCloud';
 
 type LocalApiResult = { status: number; body: unknown };
@@ -37,6 +38,10 @@ async function readLocal(): Promise<LocalSnapshot> {
   };
 }
 
+function assertCloudMode(): void {
+  if (getMode() !== 'cloud') throw new Error(MOVE_TO_CLOUD_SESSION_LOST_TEXT);
+}
+
 async function fetchCloudList(path: string): Promise<unknown[]> {
   const res = await apiFetch(path, { cache: 'no-store' });
   if (!res.ok) throw new Error(`讀取雲端資料失敗（${path}：HTTP ${res.status}）`);
@@ -44,8 +49,17 @@ async function fetchCloudList(path: string): Promise<unknown[]> {
 }
 
 async function fetchCloud(): Promise<CloudSnapshot> {
-  const [reminders, groups] = await Promise.all([fetchCloudList('/reminders'), fetchCloudList('/groups')]);
-  return { reminders: reminders as CloudSnapshot['reminders'], groups };
+  assertCloudMode();
+  const [reminders, groups, me] = await Promise.all([
+    fetchCloudList('/reminders'),
+    fetchCloudList('/groups'),
+    apiFetch('/auth/me', { cache: 'no-store' }),
+  ]);
+  if (!me.ok) throw new Error(`讀取帳號資料失敗（HTTP ${me.status}）`);
+  const meBody = (await me.json()) as { timezone?: unknown } | null;
+  const accountTimeZone = typeof meBody?.timezone === 'string' ? meBody.timezone : undefined;
+  assertCloudMode();
+  return { reminders: reminders as CloudSnapshot['reminders'], groups, accountTimeZone };
 }
 
 async function sendJson(method: 'POST' | 'PUT', path: string, payload: AccountDataPayload) {
@@ -72,16 +86,25 @@ function messageFromBody(status: number, body: unknown): string {
 }
 
 async function validate(payload: AccountDataPayload) {
+  assertCloudMode();
   const { status, body } = await sendJson('POST', '/account/data/validate', payload);
-  if (status === 200) return { ok: true as const };
+  if (status === 200) {
+    if ((body as { ok?: unknown } | null)?.ok === true) return { ok: true as const };
+    throw new Error('HTTP 200（回應內容不正確）');
+  }
   const invalid = parseInvalidAccountData(status, body);
   if (invalid) return { ok: false as const, invalid };
   throw new Error(messageFromBody(status, body));
 }
 
 async function replace(payload: AccountDataPayload) {
+  assertCloudMode();
   const { status, body } = await sendJson('PUT', '/account/data', payload);
-  if (status === 200) return { ok: true as const, result: body as ReplaceResult };
+  if (status === 200) {
+    const result = parseReplaceResult(body, payload);
+    if (result) return { ok: true as const, result };
+    return { ok: false as const, conflict: false as const, message: 'HTTP 200（回應內容不正確）' };
+  }
   if (status === 409 && (body as { code?: unknown } | null)?.code === 'CLOUD_DATA_CHANGED') {
     return { ok: false as const, conflict: true as const };
   }

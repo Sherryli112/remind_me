@@ -5,7 +5,7 @@
 RemindMe 是雲端同步的桌面提醒管理工具。桌面端是 Tauri 2 殼層（Windows、macOS），載入 Next.js 靜態輸出的管理介面。桌面版有兩種模式：
 
 - **本機模式**（沒有登入）：資料存在這台電腦的 SQLite（`local.db`），排程由 Rust 本機排程器負責，不需要網路。
-- **雲端模式**（登入後）：資料與排程都在雲端的 NestJS 後端（PostgreSQL）。只顯示雲端資料，**不合併、不上傳**本機資料；本機資料保留，登出後回來。同一個帳號可以在多台電腦登入，也可以用手機瀏覽器開同一個網址管理提醒（網頁版不跳通知，彈窗只在桌面 App）。未來的 iOS 版也會接同一組 API。
+- **雲端模式**（登入後）：資料與排程都在雲端的 NestJS 後端（PostgreSQL）。只顯示雲端資料，**不自動合併、不自動上傳**本機資料；本機資料保留，登出後回來。想把本機資料帶進帳號時，可手動按側邊欄「搬到此帳號」做一次性整批覆蓋雲端（見 2026-11-20 搬到雲端 spec）。同一個帳號可以在多台電腦登入，也可以用手機瀏覽器開同一個網址管理提醒（網頁版不跳通知，彈窗只在桌面 App）。未來的 iOS 版也會接同一組 API。
 
 同一份前端靜態輸出有兩種執行環境：Tauri webview（桌面 App）與一般瀏覽器（網頁版，由 Caddy 在同一個網域提供）。
 
@@ -73,7 +73,7 @@ RemindMe 是雲端同步的桌面提醒管理工具。桌面端是 Tauri 2 殼�
 | 主機 | Oracle Cloud Always Free ARM（aarch64）VM，Ubuntu |
 | 容器 | Docker Compose：`db`（postgres:16）、`backend`（node:20-bookworm-slim，非 root）、`caddy`（`remindme-web` 映像檔：`frontend/Dockerfile` 先建置前端，再以 caddy:2 為基底放進 `/srv`） |
 | HTTPS | Caddy + Let's Encrypt，網域用 DuckDNS |
-| 路由（同網域） | `deploy/Caddyfile` 的 `@api` matcher（`/auth`、`/reminders`、`/groups`、`/display-settings`、`/scheduler`、`/health`、`/docs*`）→ `backend:3000`；其他路徑 → 前端靜態檔（`try_files`）。網頁版與 API 同源，不需要 CORS。**後端新增 `@Controller` 時要同步更新 `@api` 清單** |
+| 路由（同網域） | `deploy/Caddyfile` 的 `@api` matcher（`/account`、`/auth`、`/reminders`、`/groups`、`/display-settings`、`/scheduler`、`/health`、`/docs*`）→ `backend:3000`；其他路徑 → 前端靜態檔（`try_files`）。網頁版與 API 同源，不需要 CORS。**後端新增 `@Controller` 時要同步更新 `@api` 清單** |
 | 快取 | `/_next/static/*` 一年 immutable，其他回應 `no-cache` |
 | CI | `.github/workflows/ci.yml`：push 到 main 與 PR 時跑後端（lint、單元、e2e + postgres service、build）、前端（lint、測試、build）、Windows `cargo check`。後端 lint 目前 `continue-on-error`（既有錯誤未修） |
 | 備份 | `deploy/backup.sh`（`pg_dump`，保留 14 份，crontab 每日執行） |

@@ -50,7 +50,12 @@ export type LocalSnapshot = {
   groups: LocalGroup[];
   displaySetting: LocalDisplaySetting | null;
 };
-export type CloudSnapshot = { reminders: { updatedAt: string }[]; groups: unknown[] };
+export type CloudSnapshot = {
+  reminders: { updatedAt: string }[];
+  groups: unknown[];
+  /** /auth/me 取得的帳號時區（最新值） */
+  accountTimeZone?: string;
+};
 export type ExpectedCloudState = {
   reminderCount: number;
   groupCount: number;
@@ -145,6 +150,22 @@ export function buildAccountDataPayload(
   return payload;
 }
 
+/** PUT 200 的回應必須形狀正確且筆數與送出的內容一致，否則不能當成已取代成功。 */
+export function parseReplaceResult(body: unknown, payload: AccountDataPayload): ReplaceResult | null {
+  if (typeof body !== 'object' || body === null) return null;
+  const b = body as Record<string, unknown>;
+  if (
+    typeof b.reminders !== 'number' ||
+    typeof b.groups !== 'number' ||
+    typeof b.displaySetting !== 'boolean' ||
+    typeof b.timezone !== 'string'
+  ) {
+    return null;
+  }
+  if (b.reminders !== payload.reminders.length || b.groups !== payload.groups.length) return null;
+  return { reminders: b.reminders, groups: b.groups, displaySetting: b.displaySetting, timezone: b.timezone };
+}
+
 export function parseInvalidAccountData(status: number, body: unknown): InvalidReport | null {
   if (status !== 400 || typeof body !== 'object' || body === null) return null;
   const b = body as { code?: unknown; errors?: unknown; limitErrors?: unknown };
@@ -219,7 +240,7 @@ export async function runMoveToCloud(
         cloudGroups: cloud.groups.length,
         localReminders: local.reminders.length,
         localGroups: local.groups.length,
-        accountTimeZone: ctx.accountTimeZone,
+        accountTimeZone: cloud.accountTimeZone ?? ctx.accountTimeZone,
         localTimeZone: ctx.localTimeZone,
       });
       if (!confirmed) return { kind: 'cancelled' };

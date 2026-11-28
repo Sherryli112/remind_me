@@ -2,6 +2,7 @@ import {
   buildAccountDataPayload,
   computeExpected,
   parseInvalidAccountData,
+  parseReplaceResult,
   runMoveToCloud,
   type CloudSnapshot,
   type InvalidReport,
@@ -159,6 +160,29 @@ describe('parseInvalidAccountData', () => {
   });
 });
 
+describe('parseReplaceResult', () => {
+  const payload = {
+    groups: [{ key: 'a', name: 'A' }],
+    reminders: [{}, {}],
+    timezone: 'UTC',
+    expected: EXPECTED,
+  } as never;
+  const good = { groups: 1, reminders: 2, displaySetting: true, timezone: 'UTC' };
+
+  it('合法回應回傳結果', () => {
+    expect(parseReplaceResult(good, payload)).toEqual(good);
+  });
+  it('null、字串、缺欄位回 null', () => {
+    expect(parseReplaceResult(null, payload)).toBeNull();
+    expect(parseReplaceResult('<html>', payload)).toBeNull();
+    expect(parseReplaceResult({ groups: 1, reminders: 2 }, payload)).toBeNull();
+  });
+  it('筆數不符回 null', () => {
+    expect(parseReplaceResult({ ...good, reminders: 3 }, payload)).toBeNull();
+    expect(parseReplaceResult({ ...good, groups: 0 }, payload)).toBeNull();
+  });
+});
+
 describe('runMoveToCloud', () => {
   const ctx = { email: 'a@b.com', accountTimeZone: 'UTC', localTimeZone: 'Asia/Taipei' };
   const result: ReplaceResult = { groups: 2, reminders: 1, displaySetting: true, timezone: 'Asia/Taipei' };
@@ -181,6 +205,23 @@ describe('runMoveToCloud', () => {
     } as MoveToCloudDeps;
   }
   beforeEach(() => { calls = []; });
+
+  it('雲端快照的帳號時區優先於 ctx，409 重試也一樣', async () => {
+    const deps = makeDeps({
+      fetchCloud: jest
+        .fn()
+        .mockResolvedValueOnce({ ...cloud, accountTimeZone: 'Europe/Paris' })
+        .mockResolvedValueOnce({ ...cloud, accountTimeZone: 'Asia/Tokyo' }),
+      replace: jest
+        .fn()
+        .mockResolvedValueOnce({ ok: false, conflict: true })
+        .mockResolvedValueOnce({ ok: true, result }),
+    });
+    await runMoveToCloud(deps, ctx);
+    const calls2 = (deps.confirmWarning as jest.Mock).mock.calls;
+    expect(calls2[0][0].accountTimeZone).toBe('Europe/Paris');
+    expect(calls2[1][0].accountTimeZone).toBe('Asia/Tokyo');
+  });
 
   it('成功：讀取 → validate → confirmWarning → replace → archiveLocal，回 done', async () => {
     const out = await runMoveToCloud(makeDeps(), ctx);
