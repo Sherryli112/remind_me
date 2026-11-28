@@ -765,3 +765,31 @@ describe('SchedulerService 多使用者 / 多裝置佇列', () => {
     ).toEqual(['r1']);
   });
 });
+
+describe('SchedulerService.forgetUserQueues', () => {
+  it('forgetUserQueues 只清掉該使用者所有裝置的佇列', () => {
+    const svc = new SchedulerService(null as any);
+    const dto = { id: 'r1' };
+    const queues = (svc as any).queues as Map<string, unknown[]>;
+    queues.set('u1:d1', [dto]);
+    queues.set('u1:d2', [dto]);
+    queues.set('u2:d1', [dto]);
+
+    svc.forgetUserQueues('u1');
+
+    expect(svc.consumeDue('u1', 'd1')).toEqual([]);
+    expect(svc.consumeDue('u1', 'd2')).toEqual([]);
+    expect(svc.consumeDue('u2', 'd1')).toHaveLength(1);
+  });
+
+  it('userId 是另一個 userId 的前綴時不會誤刪', () => {
+    const svc = new SchedulerService(null as any);
+    const queues = (svc as any).queues as Map<string, unknown[]>;
+    queues.set('u1:d1', [{ id: 'r1' }]);
+    queues.set('u10:d1', [{ id: 'r2' }]);
+
+    svc.forgetUserQueues('u1');
+
+    expect(svc.consumeDue('u10', 'd1')).toHaveLength(1);
+  });
+});

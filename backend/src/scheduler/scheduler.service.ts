@@ -216,6 +216,14 @@ export class SchedulerService {
     this.snoozeUntilMap.delete(id);
   }
 
+  /** 清掉某使用者所有裝置佇列裡還沒被取走的提醒（帳號資料被整批取代時用）。 */
+  forgetUserQueues(userId: string) {
+    const prefix = `${userId}:`;
+    for (const key of [...this.queues.keys()]) {
+      if (key.startsWith(prefix)) this.queues.delete(key);
+    }
+  }
+
   /** 提醒內容被修改時重置觸發狀態與 fireCount（呼叫端須先確認提醒屬於目前使用者）。 */
   async resetReminder(id: string) {
     this.forgetReminder(id);
