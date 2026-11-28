@@ -1,6 +1,7 @@
 import { Module } from '@nestjs/common';
 import { ConfigModule } from '@nestjs/config';
 import { ScheduleModule } from '@nestjs/schedule';
+import { AccountDataModule } from './account-data/account-data.module';
 import { AppController } from './app.controller';
 import { AppService } from './app.service';
 import { AuthModule } from './auth/auth.module';
@@ -26,6 +27,7 @@ import { SchedulerModule } from './scheduler/scheduler.module';
     DisplaySettingsModule,
     GroupsModule,
     SchedulerModule,
+    AccountDataModule,
   ],
   controllers: [AppController],
   providers: [AppService],

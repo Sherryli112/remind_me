@@ -21,6 +21,9 @@ export function configureApp(app: NestExpressApplication): {
     allowedHeaders: ['Content-Type', 'Authorization', 'X-Device-Id'],
   });
 
+  // 帳號資料搬移最多 1000 則提醒，預設的 100kb 不夠
+  app.useBodyParser('json', { limit: '2mb' });
+
   app.useGlobalPipes(
     new ValidationPipe({
       whitelist: true,

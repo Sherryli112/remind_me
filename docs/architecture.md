@@ -314,6 +314,13 @@ Base URL：開發 `http://localhost:3000`，正式 `https://<DOMAIN>`。除了�
 | GET | /display-settings/current | 取得自己的設定（不存在時自動建立預設值） |
 | PATCH | /display-settings/current | 更新設定 |
 
+### 帳號資料（/account/data）
+
+| 方法 | 路徑 | 說明 |
+|------|------|------|
+| POST | /account/data/validate | 驗證本機資料能否搬到雲端（不寫入）；成功回 `{ ok: true }`，不合格回 400 `INVALID_ACCOUNT_DATA`（含逐則 `errors` 與 `limitErrors`） |
+| PUT | /account/data | 以請求內容整批取代自己的雲端群組、提醒、顯示設定與時區（單一 transaction）；需帶 `expected`（確認時的雲端狀態），不符回 409 `CLOUD_DATA_CHANGED`；JSON body 上限 2mb |
+
 ### 排程（/scheduler）
 
 | 方法 | 路徑 | 說明 |
@@ -335,6 +342,8 @@ Base URL：開發 `http://localhost:3000`，正式 `https://<DOMAIN>`。除了�
 | 401 | `INVALID_CREDENTIALS` | 登入帳密錯誤（不區分帳號不存在或密碼錯誤） |
 | 401 | `INVALID_REFRESH_TOKEN` | refresh token 不存在、過期或已登出 |
 | 400 | `INVALID_CURRENT_PASSWORD` | 修改密碼時目前的密碼錯誤（刻意不用 401，避免前端誤判成 token 失效而觸發 refresh） |
+| 400 | `INVALID_ACCOUNT_DATA` | `/account/data` 的資料不合格（逐則 `errors`、整體 `limitErrors`） |
+| 409 | `CLOUD_DATA_CHANGED` | `PUT /account/data` 時雲端資料與 `expected` 不符（確認後有變動） |
 | 404 | — | 資源不存在或不屬於自己（含 reorder 的 id、提醒的 groupId） |
 | 409 | `EMAIL_TAKEN` | 註冊的 email 已存在 |
 | 409 | `SHORT_MONTH_CONFIRMATION_REQUIRED` | monthly_day 為 29–31 時需二次確認 |
