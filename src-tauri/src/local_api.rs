@@ -874,6 +874,57 @@ fn reminders_create(db: &mut LocalDb, dto: &Map<String, Value>, now: i64) -> Api
     Ok((201, reminder_json(&find_reminder(db, &id)?)))
 }
 
+/// 規則比對用的正規化形式：null / 省略 / 空陣列視為相同，weekDays 不看順序。
+type RuleKey<'a> = (&'a str, Option<i64>, Vec<i64>, Option<&'a str>, Option<i64>, Option<&'a str>, Option<&'a str>);
+
+fn sorted_days(days: &[i64]) -> Vec<i64> {
+    let mut d = days.to_vec();
+    d.sort_unstable();
+    d
+}
+
+/// 這次更新有沒有改到「何時觸發」：只有這些欄位變了才清掉延後狀態與 fireCount，
+/// 只改標題、內容、群組、自動關閉、稍後提醒秒數時保留。
+/// 跟雲端 `backend/src/reminders/schedule-change.ts` 的 `scheduleChanged` 同一套規則，兩邊要一起改。
+fn schedule_changed(
+    current: &ReminderRow,
+    schedule_type: &str,
+    one_time_at: Option<i64>,
+    end_at: Option<i64>,
+    max_occurrences: Option<i64>,
+    rules: &[RuleInput],
+) -> bool {
+    if current.schedule_type != schedule_type
+        || current.one_time_at != one_time_at
+        || current.end_at != end_at
+        || current.max_occurrences != max_occurrences
+        || current.rules.len() != rules.len()
+    {
+        return true;
+    }
+    current.rules.iter().zip(rules).any(|(before, after)| {
+        let before: RuleKey = (
+            &before.rule_mode,
+            before.month_day,
+            sorted_days(&before.week_days),
+            before.time_of_day.as_deref(),
+            before.interval_minutes,
+            before.active_from.as_deref(),
+            before.active_until.as_deref(),
+        );
+        let after: RuleKey = (
+            &after.rule_mode,
+            after.month_day,
+            sorted_days(after.week_days.as_deref().unwrap_or(&[])),
+            after.time_of_day.as_deref(),
+            after.interval_minutes,
+            after.active_from.as_deref(),
+            after.active_until.as_deref(),
+        );
+        before != after
+    })
+}
+
 fn reminders_update(db: &mut LocalDb, id: &str, dto: &Map<String, Value>, now: i64) -> ApiResult {
     validate_reminder_dto(dto, true)?;
     let current = find_reminder(db, id)?;
@@ -947,13 +998,16 @@ fn reminders_update(db: &mut LocalDb, id: &str, dto: &Map<String, Value>, now: i
         return Err(internal());
     }
 
+    let reset = schedule_changed(&current, &schedule_type, one_time_at, end_at, max_occurrences, &merged_rules);
+
     let tx = db.conn.transaction()?;
     tx.execute(
         r#"UPDATE "Reminder" SET "title" = ?2, "content" = ?3, "scheduleType" = ?4, "oneTimeAt" = ?5,
                "enabled" = ?6, "autoCloseEnabled" = ?7, "autoCloseSeconds" = ?8, "snoozeDefaultSeconds" = ?9,
                "endAt" = ?10, "maxOccurrences" = ?11, "groupId" = ?12, "updatedAt" = ?13,
-               -- resetReminder：清掉延後狀態與 fireCount
-               "snoozeUntil" = NULL, "fireCount" = 0
+               -- resetReminder：只有排程或結束條件變了（?14）才清掉延後狀態與 fireCount
+               "snoozeUntil" = CASE WHEN ?14 THEN NULL ELSE "snoozeUntil" END,
+               "fireCount" = CASE WHEN ?14 THEN 0 ELSE "fireCount" END
            WHERE "id" = ?1"#,
         params![
             id,
@@ -969,6 +1023,7 @@ fn reminders_update(db: &mut LocalDb, id: &str, dto: &Map<String, Value>, now: i
             max_occurrences,
             group_id,
             now,
+            reset,
         ],
     )?;
     if let Some(rules) = &dto_rules {
@@ -976,7 +1031,9 @@ fn reminders_update(db: &mut LocalDb, id: &str, dto: &Map<String, Value>, now: i
         insert_rules(&tx, id, rules)?;
     }
     tx.commit()?;
-    db.clear_fired(id);
+    if reset {
+        db.clear_fired(id);
+    }
     Ok((200, reminder_json(&find_reminder(db, id)?)))
 }
 
@@ -1600,7 +1657,7 @@ mod tests {
     // ── PATCH /reminders/:id ────────────────────────────────────────────────
 
     #[test]
-    fn update_merges_and_resets_state() {
+    fn update_merges_fields() {
         let mut db = db();
         let group = create_group(&mut db, "g");
         let (_, created) = call(
@@ -1627,14 +1684,10 @@ mod tests {
         assert_eq!(body["content"], "新內容");
         assert_eq!(body["maxOccurrences"], 3);
         assert_eq!(body["groupId"], group["id"]);
-        assert_eq!(body["fireCount"], 0, "resetReminder 會把 fireCount 歸零");
+        assert_eq!(body["fireCount"], 2, "只改內容不會重置 fireCount");
         assert_eq!(body["recurrenceRules"].as_array().unwrap().len(), 1);
-        assert!(db.fired.is_empty());
-        let snooze: Option<i64> = db
-            .conn
-            .query_row(r#"SELECT "snoozeUntil" FROM "Reminder" WHERE "id" = ?1"#, [&id], |r| r.get(0))
-            .unwrap();
-        assert_eq!(snooze, None);
+        assert!(!db.fired.is_empty());
+        assert_eq!(snooze_of(&db, &id), Some(1));
 
         // null 清掉 maxOccurrences / groupId；recurrenceRules 整批替換
         let (status, body) = call(
@@ -1655,6 +1708,107 @@ mod tests {
         assert_eq!(rules.len(), 1);
         assert_eq!(rules[0]["ruleMode"], "interval");
         assert_eq!(rules[0]["weekDays"], json!([1, 2]));
+        // 排程與結束條件都變了 → resetReminder
+        assert_eq!(body["fireCount"], 0);
+        assert!(db.fired.is_empty());
+    }
+
+    fn snooze_of(db: &LocalDb, id: &str) -> Option<i64> {
+        db.conn
+            .query_row(r#"SELECT "snoozeUntil" FROM "Reminder" WHERE "id" = ?1"#, [id], |r| r.get(0))
+            .unwrap()
+    }
+
+    /// 把提醒設成「已響 2 次、延後中、這個時間窗已觸發過」
+    fn set_fire_state(db: &mut LocalDb, id: &str) {
+        db.conn
+            .execute(r#"UPDATE "Reminder" SET "fireCount" = 2, "snoozeUntil" = 1 WHERE "id" = ?1"#, [id])
+            .unwrap();
+        db.fired.insert(format!("{id}-x"), NOW);
+    }
+
+    fn create_weekly(db: &mut LocalDb) -> String {
+        let (status, created) = call(
+            db,
+            "POST",
+            "/reminders",
+            json!({
+                "title": "t",
+                "scheduleType": "recurring",
+                "maxOccurrences": 3,
+                "recurrenceRules": [{ "ruleMode": "weekly_day", "weekDays": [1, 3], "timeOfDay": "09:00" }],
+            }),
+        );
+        assert_eq!(status, 201, "{created}");
+        created["id"].as_str().unwrap().to_string()
+    }
+
+    #[test]
+    fn update_like_frontend_without_schedule_change_keeps_fire_state() {
+        let mut db = db();
+        let id = create_weekly(&mut db);
+        set_fire_state(&mut db, &id);
+        // 前端每次都送完整排程；規則一樣只是 weekDays 順序不同
+        let (status, body) = call(
+            &mut db,
+            "PATCH",
+            &format!("/reminders/{id}"),
+            json!({
+                "title": "新",
+                "content": "c",
+                "scheduleType": "recurring",
+                "recurrenceRules": [{ "ruleMode": "weekly_day", "weekDays": [3, 1], "timeOfDay": "09:00" }],
+                "endAt": null,
+                "maxOccurrences": 3,
+            }),
+        );
+        assert_eq!(status, 200, "{body}");
+        assert_eq!(body["title"], "新");
+        assert_eq!(body["fireCount"], 2);
+        assert_eq!(snooze_of(&db, &id), Some(1));
+        assert!(!db.fired.is_empty());
+    }
+
+    #[test]
+    fn update_one_time_title_only_keeps_snooze() {
+        let mut db = db();
+        let created = create_one_time(&mut db, "t");
+        let id = created["id"].as_str().unwrap().to_string();
+        set_fire_state(&mut db, &id);
+        let (status, body) = call(
+            &mut db,
+            "PATCH",
+            &format!("/reminders/{id}"),
+            json!({
+                "title": "改錯字",
+                "scheduleType": "one_time",
+                "oneTimeAt": "2026-05-20T03:00:00Z",
+                "endAt": null,
+                "maxOccurrences": null,
+            }),
+        );
+        assert_eq!(status, 200, "{body}");
+        assert_eq!(snooze_of(&db, &id), Some(1), "延後中的單次提醒改標題後仍會響");
+    }
+
+    #[test]
+    fn update_schedule_change_resets_fire_state() {
+        let mut db = db();
+        let id = create_weekly(&mut db);
+        let patches = [
+            json!({ "recurrenceRules": [{ "ruleMode": "weekly_day", "weekDays": [1, 3], "timeOfDay": "09:30" }] }),
+            json!({ "maxOccurrences": 5 }),
+            json!({ "endAt": "2026-12-31T00:00:00.000Z" }),
+            json!({ "scheduleType": "one_time", "oneTimeAt": "2026-05-21T00:00:00Z" }),
+        ];
+        for patch in patches {
+            set_fire_state(&mut db, &id);
+            let (status, body) = call(&mut db, "PATCH", &format!("/reminders/{id}"), patch.clone());
+            assert_eq!(status, 200, "{patch} → {body}");
+            assert_eq!(body["fireCount"], 0, "{patch}");
+            assert_eq!(snooze_of(&db, &id), None, "{patch}");
+            assert!(db.fired.is_empty(), "{patch}");
+        }
     }
 
     #[test]
