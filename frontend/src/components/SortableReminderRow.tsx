@@ -1,10 +1,11 @@
 'use client';
 
-import type { CSSProperties, ReactNode } from 'react';
+import type { CSSProperties, KeyboardEvent, MouseEvent, ReactNode } from 'react';
 import { ActionIcon, Badge, Group, Paper, Stack, Text, Tooltip } from '@mantine/core';
 import { useSortable } from '@dnd-kit/sortable';
 import { CSS } from '@dnd-kit/utilities';
-import { GripVertical, PenLine, Power, PowerOff, Trash2 } from 'lucide-react';
+import { GripVertical, Power, PowerOff, Trash2 } from 'lucide-react';
+import { rowActivationOpensEditor } from '../lib/reminderRow';
 
 type RowDisplayProps = {
   title: string;
@@ -18,6 +19,7 @@ type SortableProps = RowDisplayProps & {
   /** 手機排版：不顯示拖曳把手（手機上停用拖曳排序）、按鈕放大成手指好點的尺寸 */
   mobile?: boolean;
   onToggle: () => void;
+  /** 點整列、或聚焦在列上按 Enter / Space 時開啟編輯 */
   onEdit: () => void;
   onDelete: () => void;
 };
@@ -48,7 +50,6 @@ type RowContentProps = RowDisplayProps & {
   handle: ReactNode;
   mobile?: boolean;
   onToggle?: () => void;
-  onEdit?: () => void;
   onDelete?: () => void;
 };
 
@@ -59,7 +60,6 @@ function RowContent({
   expired,
   handle,
   onToggle,
-  onEdit,
   onDelete,
   mobile = false,
 }: RowContentProps) {
@@ -107,11 +107,6 @@ function RowContent({
             {enabled ? <Power size={glyph} /> : <PowerOff size={glyph} />}
           </ActionIcon>
         </Tooltip>
-        <Tooltip label="編輯提醒" disabled={mobile}>
-          <ActionIcon variant="subtle" color="gray" size={iconSize} onClick={onEdit} aria-label="編輯提醒">
-            <PenLine size={glyph} />
-          </ActionIcon>
-        </Tooltip>
         <Tooltip label="刪除提醒" disabled={mobile}>
           <ActionIcon variant="subtle" color="red" size={iconSize} onClick={onDelete} aria-label="刪除提醒">
             <Trash2 size={glyph} />
@@ -146,6 +141,20 @@ export function SortableReminderRow({
     opacity: isDragging ? 0.4 : !enabled ? 0.55 : expired ? 0.78 : 1,
   };
 
+  // 列內的啟用、刪除按鈕與拖曳把手都是 <button>：從它們冒上來的點擊不開編輯
+  function handleClick(event: MouseEvent<HTMLDivElement>) {
+    const control = (event.target as HTMLElement).closest('button');
+    const fromInnerControl = control !== null && event.currentTarget.contains(control);
+    if (rowActivationOpensEditor(null, fromInnerControl)) onEdit();
+  }
+
+  // 焦點在列內按鈕上時，Enter 只觸發那個按鈕
+  function handleKeyDown(event: KeyboardEvent<HTMLDivElement>) {
+    if (!rowActivationOpensEditor(event.key, event.target !== event.currentTarget)) return;
+    event.preventDefault(); // Space 不捲動頁面
+    onEdit();
+  }
+
   return (
     <Paper
       ref={setNodeRef}
@@ -153,6 +162,11 @@ export function SortableReminderRow({
       radius="md"
       p="sm"
       style={isDragging ? { ...baseStyle, ...placeholderStyle } : baseStyle}
+      role="button"
+      tabIndex={0}
+      aria-label={`編輯提醒「${title}」`}
+      onClick={handleClick}
+      onKeyDown={handleKeyDown}
     >
       <RowContent
         title={title}
@@ -160,7 +174,6 @@ export function SortableReminderRow({
         enabled={enabled}
         expired={expired}
         onToggle={onToggle}
-        onEdit={onEdit}
         onDelete={onDelete}
         mobile={mobile}
         handle={

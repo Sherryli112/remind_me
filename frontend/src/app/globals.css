@@ -113,6 +113,12 @@ main {
   transition-duration: 0.08s;
 }
 
+/* 提醒列可用 Tab 聚焦、Enter 開啟編輯：鍵盤操作時要看得到焦點在哪一列 */
+.surface-interactive:focus-visible {
+  outline: 2px solid var(--mantine-color-indigo-5);
+  outline-offset: 2px;
+}
+
 /* Mantine 元件互動微調：focus 主色微光、Button 按壓回饋、Switch 軌道色彩 */
 .mantine-Button-root {
   transition:
