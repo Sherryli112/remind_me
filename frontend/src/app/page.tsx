@@ -40,7 +40,6 @@ import {
   verticalListSortingStrategy,
 } from '@dnd-kit/sortable';
 import {
-  ArrowLeft,
   BellPlus,
   BellRing,
   CloudUpload,
@@ -62,6 +61,7 @@ import {
 import { ChangePasswordModal } from '../components/ChangePasswordModal';
 import { DisplayPanel, DisplaySetting } from '../components/DisplayPanel';
 import { MobileShell } from '../components/MobileShell';
+import { ReminderEditorModal } from '../components/ReminderEditorModal';
 import { ReminderRowOverlay, SortableReminderRow } from '../components/SortableReminderRow';
 import { FormState, TaskForm, toLocalDateTimeString } from '../components/TaskForm';
 import { apiFetch } from '../lib/apiBase';
@@ -99,6 +99,11 @@ import {
 import { runMoveToCloud } from '../lib/moveToCloud';
 import { createMoveToCloudDeps, readLocalCounts } from '../lib/moveToCloudDeps';
 import { isTauri } from '../lib/platform';
+import {
+  reminderSaveCancelledText,
+  reminderSaveErrorText,
+  reminderSaveNetworkErrorText,
+} from '../lib/reminderSaveError';
 import { useIsMobile } from '../lib/platformHooks';
 
 // 主視窗主動 refresh access token 的週期（access token 預設 15 分鐘過期）
@@ -225,6 +230,10 @@ export default function Home() {
   const [editingId, setEditingId] = useState<string | null>(null);
   const [activeTool, setActiveTool] = useState<'display' | 'task'>('task');
   const [taskView, setTaskView] = useState<'list' | 'editor'>('list');
+  // 編輯彈窗內顯示的儲存失敗訊息（彈窗開著時頁面上的訊息會被擋住）
+  const [editorError, setEditorError] = useState<string | null>(null);
+  // 「確定要離開嗎？」開著時，編輯彈窗暫時不理 Esc，避免關掉確認後又馬上跳一次
+  const [leaveConfirmOpen, setLeaveConfirmOpen] = useState(false);
   const [groups, setGroups] = useState<Group[]>([]);
   const [selectedGroupId, setSelectedGroupId] = useState<string | null>(null);
   const [editingGroupId, setEditingGroupId] = useState<string | null>(null);
@@ -703,16 +712,10 @@ export default function Home() {
     });
   }
 
-  function readErrorMessage(data: unknown) {
-    if (typeof data === 'object' && data !== null && 'message' in data && typeof (data as { message: unknown }).message === 'string') {
-      return (data as { message: string }).message;
-    }
-    return `${isEditing ? '更新' : '建立'}提醒失敗，請檢查欄位`;
-  }
-
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setMessage(null);
+    setEditorError(null);
     try {
       let response = await upsertReminder(false);
       let data = await response.json();
@@ -722,32 +725,26 @@ export default function Home() {
 
       if (shortMonthRequired) {
         const confirmed = window.confirm('若遇到沒有該日期的月份，此月份將跳過提醒，是否確定繼續？');
-        if (!confirmed) return setMessage({ text: '已取消建立提醒', tone: 'error' });
+        if (!confirmed) return setEditorError(reminderSaveCancelledText(isEditing));
         response = await upsertReminder(true);
         data = await response.json();
       }
 
-      // 雲端版資料可能在別台裝置被刪掉：後端對「提醒本身不存在」或「groupId 不屬於自己／不存在」
-      // 都回 404，這時重新抓清單讓畫面跟雲端一致，表單內容保留讓使用者改選群組後再送一次
+      // 失敗一律顯示在彈窗內，彈窗不關、內容保留。
+      // 404（提醒或所選群組已在別台裝置刪除）時重新抓清單讓後面的畫面跟雲端一致
       if (response.status === 404) {
         void fetchGroups();
         void fetchReminders();
-        return setMessage({
-          text: '找不到這則提醒或所選的群組，可能已在其他裝置上刪除，已重新載入清單。',
-          tone: 'error',
-        });
       }
-      if (!response.ok) return setMessage({ text: readErrorMessage(data), tone: 'error' });
+      const errorText = reminderSaveErrorText(response.status, data, isEditing);
+      if (errorText) return setEditorError(errorText);
       setForm(DEFAULT_FORM);
       setEditingId(null);
       setTaskView('list');
       setMessage({ text: `提醒${isEditing ? '更新' : '建立'}成功`, tone: 'success' });
       await fetchReminders();
     } catch {
-      setMessage({
-        text: `${isEditing ? '更新' : '建立'}提醒失敗，請確認後端狀態。`,
-        tone: 'error',
-      });
+      setEditorError(reminderSaveNetworkErrorText(isEditing));
     }
   }
 
@@ -759,6 +756,7 @@ export default function Home() {
   }
 
   function beginEdit(reminder: Reminder) {
+    setEditorError(null);
     setSelectedGroupId(reminder.groupId ?? null);
     const firstRule = reminder.recurrenceRules[0];
     setEditingId(reminder.id);
@@ -836,13 +834,20 @@ export default function Home() {
   // 共用同一個防呆：內容有改過才跳確認，沒改過就直接放行。
   function confirmLeaveEditor(onLeave: () => void) {
     if (taskView !== 'editor' || !isFormDirty()) return onLeave();
+    if (leaveConfirmOpen) return; // 已經在問了，不疊第二個確認
+    setLeaveConfirmOpen(true);
     modals.openConfirmModal({
       title: '確定要離開嗎？',
       centered: true,
       children: <Text size="sm">提醒尚未編輯完畢，確定要離開嗎？</Text>,
       labels: { confirm: '確定離開', cancel: '繼續編輯' },
       confirmProps: { color: 'red' },
-      onConfirm: onLeave,
+      onConfirm: () => {
+        setLeaveConfirmOpen(false);
+        onLeave();
+      },
+      onCancel: () => setLeaveConfirmOpen(false),
+      onClose: () => setLeaveConfirmOpen(false),
     });
   }
 
@@ -1067,6 +1072,7 @@ export default function Home() {
   }
 
   function createReminderInGroup(groupId: string | null) {
+    setEditorError(null);
     setSelectedGroupId(groupId);
     setEditingId(null);
     const fresh = buildFreshForm();
@@ -1242,10 +1248,24 @@ export default function Home() {
       form={form}
       isEditing={isEditing}
       onSubmit={handleSubmit}
-      onCancelEdit={cancelEdit}
+      onCancel={cancelEdit}
       onChange={setForm}
+      errorText={editorError}
       mobile={isMobile}
     />
+  );
+
+  // 新增 / 編輯提醒：桌面置中彈窗、手機全螢幕。關閉（X、Esc、點外面、取消）都走 cancelEdit 的防呆
+  const editorModal = (
+    <ReminderEditorModal
+      opened={activeTool === 'task' && taskView === 'editor'}
+      title={isEditing ? '編輯提醒' : '新增提醒'}
+      mobile={isMobile}
+      closeOnEscape={!leaveConfirmOpen}
+      onClose={cancelEdit}
+    >
+      {taskForm}
+    </ReminderEditorModal>
   );
 
   const taskList = (
@@ -1517,6 +1537,7 @@ export default function Home() {
     return (
       <>
       {changePasswordModal}
+      {editorModal}
       <MobileShell
         email={authUser?.email ?? '本機模式'}
         activeTool={activeTool}
@@ -1528,10 +1549,6 @@ export default function Home() {
         onSelectTask={switchToTaskTool}
         onSelectDisplay={switchToDisplayTool}
         notification={notification}
-        editorOpen={activeTool === 'task' && taskView === 'editor'}
-        editorTitle={isEditing ? '編輯提醒' : '新增提醒'}
-        onCloseEditor={cancelEdit}
-        editor={taskForm}
       >
         {activeTool === 'display' ? displayPanel : taskList}
       </MobileShell>
@@ -1543,6 +1560,7 @@ export default function Home() {
     <Box component="main" p="md" mih="100vh">
       {notification}
       {changePasswordModal}
+      {editorModal}
 
       <Box style={{ display: 'flex', alignItems: 'flex-start' }}>
         {/* ── 側邊欄（sticky wrapper + Divider 放在一起，確保分隔線跟 sidebar 等高） ── */}
@@ -1813,25 +1831,8 @@ export default function Home() {
         {/* ── 內容區 ── */}
         <Box p="md" style={{ flex: 1, minWidth: 0 }}>
           {sessionExpiredAlert}
-          {activeTool === 'display' ? (
-            displayPanel
-          ) : taskView === 'list' ? (
-            taskList
-          ) : (
-            <Stack gap="md">
-              <Tooltip label="返回列表">
-                <ActionIcon
-                  variant="subtle"
-                  color="gray"
-                  size="md"
-                  onClick={cancelEdit}
-                >
-                  <ArrowLeft size={18} />
-                </ActionIcon>
-              </Tooltip>
-              {taskForm}
-            </Stack>
-          )}
+          {/* 新增 / 編輯提醒在 editorModal 裡，清單一直留在後面 */}
+          {activeTool === 'display' ? displayPanel : taskList}
         </Box>
       </Box>
 

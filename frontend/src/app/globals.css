@@ -113,6 +113,17 @@ main {
   transition-duration: 0.08s;
 }
 
+/* 新增／編輯提醒彈窗的底部按鈕列：Mantine Modal content 本身是捲動容器（header 已是 sticky top），
+   footer 用 sticky bottom 固定在底部，表單捲動時儲存 / 取消與錯誤訊息一直看得到 */
+.task-form-footer {
+  position: sticky;
+  bottom: 0;
+  z-index: 1;
+  background-color: var(--mantine-color-body);
+  padding-block: var(--mantine-spacing-sm);
+  border-top: 1px solid var(--mantine-color-default-border);
+}
+
 /* 提醒列可用 Tab 聚焦、Enter 開啟編輯：鍵盤操作時要看得到焦點在哪一列 */
 .surface-interactive:focus-visible {
   outline: 2px solid var(--mantine-color-indigo-5);

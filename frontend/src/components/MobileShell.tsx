@@ -1,9 +1,10 @@
 'use client';
 
-// 手機瀏覽器（寬度 < 768px）用的外框：頂部標題列 + 底部分頁列 + 全螢幕編輯表單。
+// 手機瀏覽器（寬度 < 768px）用的外框：頂部標題列 + 底部分頁列。
+// 新增 / 編輯提醒的全螢幕彈窗在 ReminderEditorModal（page.tsx 直接放），不在這裡。
 // 桌面版（含 Tauri App）不會用到這個元件，版面維持原本的側邊欄。
 import type { ReactNode } from 'react';
-import { ActionIcon, Box, Group, Menu, Modal, Text, UnstyledButton } from '@mantine/core';
+import { ActionIcon, Box, Group, Menu, Text, UnstyledButton } from '@mantine/core';
 import { BellRing, KeyRound, ListTodo, LogOut, Monitor, Moon, Sun, UserRound } from 'lucide-react';
 
 type Props = {
@@ -18,10 +19,6 @@ type Props = {
   onSelectTask: () => void;
   onSelectDisplay: () => void;
   notification: ReactNode;
-  editorOpen: boolean;
-  editorTitle: string;
-  onCloseEditor: () => void;
-  editor: ReactNode;
   children: ReactNode;
 };
 
@@ -62,10 +59,6 @@ export function MobileShell({
   onSelectTask,
   onSelectDisplay,
   notification,
-  editorOpen,
-  editorTitle,
-  onCloseEditor,
-  editor,
   children,
 }: Props) {
   return (
@@ -139,24 +132,6 @@ export function MobileShell({
           onClick={onSelectDisplay}
         />
       </nav>
-
-      {/* 新增 / 編輯提醒：全螢幕 modal。關閉（X、Esc、返回）走 onCloseEditor，
-          表單有改過時會先跳「確定要離開嗎？」確認 */}
-      <Modal
-        opened={editorOpen}
-        onClose={onCloseEditor}
-        fullScreen
-        radius={0}
-        title={
-          <Text fw={700} size="lg" c="indigo.8">
-            {editorTitle}
-          </Text>
-        }
-        closeButtonProps={{ size: 'xl', 'aria-label': '關閉' }}
-        transitionProps={{ transition: 'slide-up', duration: 200 }}
-      >
-        {editor}
-      </Modal>
     </>
   );
 }

@@ -2,11 +2,11 @@
 
 import { FormEvent, ReactNode, useMemo } from 'react';
 import {
+  Alert,
   Button,
   Chip,
   Divider,
   Group,
-  Paper,
   SegmentedControl,
   Select,
   Stack,
@@ -14,7 +14,6 @@ import {
   Text,
   Textarea,
   TextInput,
-  Title,
 } from '@mantine/core';
 import { DateTimePicker, TimePicker } from '@mantine/dates';
 import { Sparkles } from 'lucide-react';
@@ -56,11 +55,14 @@ type Props = {
   form: FormState;
   isEditing: boolean;
   onSubmit: (event: FormEvent<HTMLFormElement>) => void;
-  onCancelEdit: () => void;
+  /** 取消（新增、編輯都有）；表單改過時由呼叫端跳「確定要離開嗎？」 */
+  onCancel: () => void;
   onChange: (next: FormState) => void;
+  /** 儲存失敗的訊息，顯示在底部按鈕列上方；null 不顯示 */
+  errorText: string | null;
   /**
-   * 手機排版：表單放在全螢幕 modal 裡（標題由 modal 顯示），不包玻璃卡片、
-   * 快速設定 chip 與按鈕放大、日期選擇器改成 modal、並排欄位改成上下排。
+   * 手機排版：快速設定 chip 與按鈕放大、日期選擇器改成 modal、並排欄位改成上下排。
+   * 桌面、手機的表單都放在 ReminderEditorModal 裡，標題由彈窗顯示。
    */
   mobile?: boolean;
 };
@@ -272,7 +274,7 @@ export function shouldBlockEnterSubmit(tagName: string): boolean {
   return tagName !== 'TEXTAREA' && tagName !== 'BUTTON';
 }
 
-export function TaskForm({ form, isEditing, onSubmit, onCancelEdit, onChange, mobile = false }: Props) {
+export function TaskForm({ form, isEditing, onSubmit, onCancel, onChange, errorText, mobile = false }: Props) {
   const showShortMonthWarning = useMemo(
     () => form.recurrenceMode === 'monthly_day' && form.monthlyMonthDay >= 29,
     [form.recurrenceMode, form.monthlyMonthDay],
@@ -280,19 +282,8 @@ export function TaskForm({ form, isEditing, onSubmit, onCancelEdit, onChange, mo
   const chipSize = mobile ? 'sm' : 'xs';
   const pickerDropdownType = mobile ? 'modal' : undefined;
 
-  const body = (
-      <Stack gap="md">
-        {mobile ? null : (
-        <div>
-          <Title order={3} fw={700} c="indigo.8">
-            {isEditing ? '編輯提醒' : '新增提醒'}
-          </Title>
-          <Text size="sm" c="dimmed" mt={4}>
-            設定提醒的內容、排程、自動關閉與稍後提醒。
-          </Text>
-        </div>
-        )}
-
+  // 桌面、手機都放在 ReminderEditorModal 裡：標題由彈窗顯示，彈窗本身就是底，不再包玻璃卡片
+  return (
         <form
           onSubmit={onSubmit}
           onKeyDown={(event) => {
@@ -783,27 +774,24 @@ export function TaskForm({ form, isEditing, onSubmit, onCancelEdit, onChange, mo
               </Text>
             </div>
 
-            <Group justify="flex-end" mt="sm" grow={mobile}>
-              {isEditing ? (
-                <Button variant="default" onClick={onCancelEdit} type="button" size={mobile ? 'md' : undefined}>
-                  取消編輯
-                </Button>
+            {/* 底部按鈕列固定在彈窗底部（sticky），錯誤訊息放在按鈕上方，捲到哪裡都看得到 */}
+            <div className="task-form-footer">
+              {errorText ? (
+                <Alert color="red" variant="light" mb="sm">
+                  {errorText}
+                </Alert>
               ) : null}
-              <Button type="submit" radius="md" size={mobile ? 'md' : undefined}>
-                {isEditing ? '更新提醒' : '建立提醒'}
-              </Button>
-            </Group>
+              <Group justify="flex-end" grow={mobile}>
+                <Button variant="default" onClick={onCancel} type="button" size={mobile ? 'md' : undefined}>
+                  取消
+                </Button>
+                <Button type="submit" radius="md" size={mobile ? 'md' : undefined}>
+                  {isEditing ? '更新提醒' : '建立提醒'}
+                </Button>
+              </Group>
+            </div>
           </Stack>
         </form>
-      </Stack>
-  );
-
-  // 手機版放在全螢幕 modal 裡，modal 本身就是底，不再包一層玻璃卡片
-  if (mobile) return body;
-  return (
-    <Paper className="surface-strong" radius="lg" p="lg">
-      {body}
-    </Paper>
   );
 }
 
