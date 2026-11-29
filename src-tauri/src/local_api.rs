@@ -1770,25 +1770,36 @@ mod tests {
     }
 
     #[test]
-    fn update_one_time_title_only_keeps_snooze() {
+    fn update_one_time_snoozed_title_only_keeps_snoozed_time() {
         let mut db = db();
         let created = create_one_time(&mut db, "t");
         let id = created["id"].as_str().unwrap().to_string();
-        set_fire_state(&mut db, &id);
+        // 單次提醒的延後是把 oneTimeAt 移到「現在 + 秒數」，帶秒與毫秒（不是 snoozeUntil）
+        let snoozed_at = NOW + 40_250;
+        let raw = json!({ "seconds": 300 }).to_string();
+        let (status, _) = handle(&mut db, "PATCH", &format!("/reminders/{id}/snooze"), Some(&raw), snoozed_at);
+        assert_eq!(status, 200);
+        db.fired.insert(format!("{id}-x"), NOW);
+        // 前端編輯時沒動過時間就不送 oneTimeAt / endAt
         let (status, body) = call(
             &mut db,
             "PATCH",
             &format!("/reminders/{id}"),
-            json!({
-                "title": "改錯字",
-                "scheduleType": "one_time",
-                "oneTimeAt": "2026-05-20T03:00:00Z",
-                "endAt": null,
-                "maxOccurrences": null,
-            }),
+            json!({ "title": "改錯字", "scheduleType": "one_time", "maxOccurrences": null }),
         );
         assert_eq!(status, 200, "{body}");
-        assert_eq!(snooze_of(&db, &id), Some(1), "延後中的單次提醒改標題後仍會響");
+        assert_eq!(body["oneTimeAt"], "2026-05-20T02:05:40.250Z", "沿用延後後的時間，延後時間到照樣會響");
+        assert!(!db.fired.is_empty(), "沒改排程不清已觸發紀錄");
+
+        // 對照：把時間進位到分鐘送回 → 視為改了時間（所以前端沒改時間就不送）
+        let (status, body) = call(
+            &mut db,
+            "PATCH",
+            &format!("/reminders/{id}"),
+            json!({ "title": "改錯字", "scheduleType": "one_time", "oneTimeAt": "2026-05-20T02:05:00.000Z" }),
+        );
+        assert_eq!(status, 200, "{body}");
+        assert!(db.fired.is_empty());
     }
 
     #[test]

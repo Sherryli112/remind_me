@@ -110,3 +110,5 @@
 - 錯誤文字整理到 `frontend/src/lib/reminderSaveError.ts`；後端回陣列訊息（class-validator）時照舊顯示預設文字「…提醒失敗，請檢查欄位」
 - 規則相同時仍照舊重建 `RecurrenceRule`（只影響規則 id，不影響行為）
 - 比對函式：雲端 `backend/src/reminders/schedule-change.ts` 的 `scheduleChanged`、本機 `src-tauri/src/local_api.rs` 的 `schedule_changed`
+- **整體審查後追加**：單次提醒的「稍後」不是存在 `snoozeUntil`，而是把 `oneTimeAt` 移到「現在 + 秒數」（帶秒與毫秒）；表單只有分鐘精度，原樣送回會被當成改了時間（提早最多 59 秒，或落在 30 秒觸發視窗外永遠不響）。所以編輯時，表單上沒動過的 `oneTimeAt` / `endAt` 不送（`frontend/src/lib/reminderPayload.ts` 的 `omitUnchangedTimeFields`），由後端 `dto ?? current` 沿用目前的值；編輯期間在彈窗按的延後也因此保留。重新整理還原的草稿沒有打開時的快照，照舊全部送出
+- 底部按鈕列 `z-index: 3`：要高於 Mantine SegmentedControl 的 2（否則捲動時切換鈕會疊在儲存按鈕上），低於彈窗標題列的 1000

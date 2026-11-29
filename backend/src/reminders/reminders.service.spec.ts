@@ -212,6 +212,45 @@ describe('RemindersService.update 何時重置延後與 fireCount', () => {
     expect(scheduler.resetReminder).not.toHaveBeenCalled();
   });
 
+  it('單次提醒延後後（oneTimeAt 帶秒）只改標題、沒送 oneTimeAt → 沿用延後後的時間、不重置', async () => {
+    // 延後會把 oneTimeAt 移到「現在 + 秒數」，帶秒與毫秒；前端編輯時沒動過時間就不送
+    const snoozedAt = new Date('2026-05-20T02:05:40.250Z');
+    prisma.reminders.push({
+      ...full,
+      id: 'rD',
+      scheduleType: 'one_time',
+      oneTimeAt: snoozedAt,
+      maxOccurrences: null,
+      recurrenceRules: [],
+    } as any);
+    await svc.update('A', 'rD', {
+      title: '改錯字',
+      scheduleType: ScheduleType.ONE_TIME,
+      endAt: null as any,
+      maxOccurrences: null as any,
+    });
+    expect(scheduler.resetReminder).not.toHaveBeenCalled();
+    const data = prisma.reminder.update.mock.calls[0][0].data;
+    expect(data.oneTimeAt).toEqual(snoozedAt);
+  });
+
+  it('對照：把延後後的時間進位到分鐘送回 → 視為改了時間（所以前端沒改時間就不送）', async () => {
+    prisma.reminders.push({
+      ...full,
+      id: 'rD',
+      scheduleType: 'one_time',
+      oneTimeAt: new Date('2026-05-20T02:05:40.250Z'),
+      maxOccurrences: null,
+      recurrenceRules: [],
+    } as any);
+    await svc.update('A', 'rD', {
+      title: '改錯字',
+      scheduleType: ScheduleType.ONE_TIME,
+      oneTimeAt: '2026-05-20T02:05:00.000Z',
+    });
+    expect(scheduler.resetReminder).toHaveBeenCalledWith('rD');
+  });
+
   it('update 改時間 → 重置', async () => {
     await svc.update('A', 'rC', {
       recurrenceRules: [{ ruleMode: 'daily_time' as any, timeOfDay: '10:00' }],

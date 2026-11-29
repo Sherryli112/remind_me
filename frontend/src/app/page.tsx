@@ -99,6 +99,7 @@ import {
 import { runMoveToCloud } from '../lib/moveToCloud';
 import { createMoveToCloudDeps, readLocalCounts } from '../lib/moveToCloudDeps';
 import { isTauri } from '../lib/platform';
+import { omitUnchangedTimeFields } from '../lib/reminderPayload';
 import {
   reminderSaveCancelledText,
   reminderSaveErrorText,
@@ -705,10 +706,13 @@ export default function Home() {
   async function upsertReminder(skipShortMonthConfirmation = false) {
     const method = isEditing ? 'PATCH' : 'POST';
     const path = isEditing ? `/reminders/${editingId}` : '/reminders';
+    const payload = buildReminderPayload(skipShortMonthConfirmation);
+    // 編輯時沒動過的時間不送：延後後的單次提醒時間帶秒，表單只有分鐘，送回去會被當成改了時間
+    const body = isEditing ? omitUnchangedTimeFields(payload, form, formSnapshotRef.current) : payload;
     return apiFetch(path, {
       method,
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(buildReminderPayload(skipShortMonthConfirmation)),
+      body: JSON.stringify(body),
     });
   }
 
