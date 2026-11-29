@@ -163,6 +163,63 @@ describe('RemindersService 多租戶', () => {
   });
 });
 
+describe('RemindersService.update 何時重置延後與 fireCount', () => {
+  let prisma: ReturnType<typeof makePrisma>;
+  let svc: RemindersService;
+  const full = {
+    id: 'rC',
+    userId: 'A',
+    title: 't',
+    content: '',
+    scheduleType: 'recurring',
+    oneTimeAt: null,
+    endAt: null,
+    maxOccurrences: 3,
+    enabled: true,
+    autoCloseEnabled: false,
+    autoCloseSeconds: 10,
+    snoozeDefaultSeconds: 300,
+    group: null,
+    recurrenceRules: [
+      {
+        ruleMode: 'daily_time',
+        timeOfDay: '09:00',
+        monthDay: null,
+        weekDays: [],
+        intervalMinutes: null,
+        activeFrom: null,
+        activeUntil: null,
+      },
+    ],
+  };
+
+  beforeEach(() => {
+    jest.clearAllMocks();
+    prisma = makePrisma();
+    // 放在這裡而不是 makePrisma 的預設資料，上面 findAll 的斷言才不會變
+    prisma.reminders.push(full as any);
+    svc = new RemindersService(prisma as any, scheduler as any);
+  });
+
+  it('update 只改標題（照前端送完整排程）→ 不重置延後與 fireCount', async () => {
+    await svc.update('A', 'rC', {
+      title: '新標題',
+      scheduleType: ScheduleType.RECURRING,
+      recurrenceRules: [{ ruleMode: 'daily_time' as any, timeOfDay: '09:00' }],
+      endAt: null as any,
+      maxOccurrences: 3,
+    });
+    expect(scheduler.resetReminder).not.toHaveBeenCalled();
+  });
+
+  it('update 改時間 → 重置', async () => {
+    await svc.update('A', 'rC', {
+      recurrenceRules: [{ ruleMode: 'daily_time' as any, timeOfDay: '10:00' }],
+    });
+    expect(scheduler.resetReminder).toHaveBeenCalledWith('rC');
+  });
+});
+
 describe('GroupsService 多租戶', () => {
   it('重新命名 / 刪除別人的群組 → 404', async () => {
     const prisma = makePrisma();

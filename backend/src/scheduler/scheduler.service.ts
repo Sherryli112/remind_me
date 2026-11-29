@@ -233,7 +233,7 @@ export class SchedulerService {
     }
   }
 
-  /** 提醒內容被修改時重置觸發狀態與 fireCount（呼叫端須先確認提醒屬於目前使用者）。 */
+  /** 提醒的排程或結束條件被修改時重置觸發狀態與 fireCount（呼叫端須先確認提醒屬於目前使用者）。 */
   async resetReminder(id: string) {
     this.forgetReminder(id);
     await this.prisma.reminder.updateMany({

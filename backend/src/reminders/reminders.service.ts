@@ -7,6 +7,7 @@ import { CreateReminderDto } from './dto/create-reminder.dto';
 import { ReorderRemindersDto } from './dto/reorder-reminders.dto';
 import { UpdateReminderDto } from './dto/update-reminder.dto';
 import { validateReminderInput } from './reminder-validation';
+import { scheduleChanged } from './schedule-change';
 
 const REMINDER_INCLUDE = { recurrenceRules: true, group: true } as const;
 
@@ -183,13 +184,37 @@ export class RemindersService {
       };
     }
 
+    // 跟上面寫入的值用同一套合併規則，算出更新後的排程
+    const toDate = (value: string | null | undefined, fallback: Date | null) =>
+      value !== undefined ? (value ? new Date(value) : null) : fallback;
+    const changed = scheduleChanged(
+      {
+        scheduleType: current.scheduleType,
+        oneTimeAt: current.oneTimeAt,
+        endAt: current.endAt,
+        maxOccurrences: current.maxOccurrences,
+        recurrenceRules: current.recurrenceRules,
+      },
+      {
+        scheduleType: dto.scheduleType ?? current.scheduleType,
+        oneTimeAt: toDate(dto.oneTimeAt, current.oneTimeAt),
+        endAt: toDate(dto.endAt, current.endAt),
+        maxOccurrences:
+          dto.maxOccurrences !== undefined
+            ? dto.maxOccurrences
+            : current.maxOccurrences,
+        recurrenceRules: dto.recurrenceRules ?? current.recurrenceRules,
+      },
+    );
+
     await this.prisma.reminder.update({
       where: { id },
       data: payload,
     });
 
+    // 只有排程或結束條件變了才重置；只改標題、內容等保留延後與 fireCount。
     // id 已在上方 findOne 確認屬於 userId，scheduler 的狀態只會清到自己的提醒
-    await this.schedulerService.resetReminder(id);
+    if (changed) await this.schedulerService.resetReminder(id);
 
     return this.findOne(userId, id);
   }

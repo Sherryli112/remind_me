@@ -291,7 +291,7 @@ Base URL：開發 `http://localhost:3000`，正式 `https://<DOMAIN>`。除了�
 | POST | /reminders | 建立提醒 |
 | GET | /reminders | 取得自己的所有提醒（按 sortOrder） |
 | GET | /reminders/:id | 取得單一提醒 |
-| PATCH | /reminders/:id | 更新提醒 |
+| PATCH | /reminders/:id | 更新提醒（只有 scheduleType、oneTimeAt、recurrenceRules、endAt、maxOccurrences 變動時才重置延後與 fireCount） |
 | DELETE | /reminders/:id | 刪除提醒 |
 | PATCH | /reminders/:id/enable | 啟用 |
 | PATCH | /reminders/:id/disable | 停用 |
