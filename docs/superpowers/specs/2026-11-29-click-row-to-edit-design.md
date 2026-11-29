@@ -1,6 +1,6 @@
 # 點提醒列就開編輯彈窗 — 設計
 
-狀態：已核准（2026-11-29）
+狀態：已實作（2026-11-29，分支 `feat/click-row-to-edit`）
 
 ## 為什麼要做
 
@@ -99,3 +99,14 @@
 - 列的可點擊與鍵盤操作實作方式（role、aria-label、Space 是否也開啟）
 - 規則相同時要不要略過重建 `RecurrenceRule`
 - 前端程式要先讀 `frontend/node_modules/next/dist/docs/` 對應的指南（`frontend/AGENTS.md`）
+
+## 實作差異
+
+- 桌面、手機共用 `frontend/src/components/ReminderEditorModal.tsx`（桌面 `centered` + `size="xl"`、手機 `fullScreen`）；`MobileShell` 不再包編輯表單
+- 桌面版原本表單上方的說明文字「設定提醒的內容、排程、自動關閉與稍後提醒。」拿掉，標題改由彈窗顯示
+- 提醒列 `role="button"`，Enter 與 Space 都會開啟（Space 不捲動頁面）；列內按鈕來的點擊與按鍵不開
+- 「確定要離開嗎？」開著時編輯彈窗 `closeOnEscape` 暫時關閉：Mantine 每個開著的 modal 都在 window 上聽 Esc，不關的話按 Esc 會關掉確認又馬上跳一次
+- 短月份確認按取消的訊息改成依情況顯示「已取消建立提醒」／「已取消更新提醒」（原本編輯時也顯示「建立」）
+- 錯誤文字整理到 `frontend/src/lib/reminderSaveError.ts`；後端回陣列訊息（class-validator）時照舊顯示預設文字「…提醒失敗，請檢查欄位」
+- 規則相同時仍照舊重建 `RecurrenceRule`（只影響規則 id，不影響行為）
+- 比對函式：雲端 `backend/src/reminders/schedule-change.ts` 的 `scheduleChanged`、本機 `src-tauri/src/local_api.rs` 的 `schedule_changed`
