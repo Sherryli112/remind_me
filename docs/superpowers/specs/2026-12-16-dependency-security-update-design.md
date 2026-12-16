@@ -62,6 +62,11 @@
 ## 發佈與部署
 
 - 後端與網頁版：在另一台電腦執行 `./deploy/deploy.sh` 重新部署（Docker 會依新的 lockfile 安裝），可以跟還沒做的網頁版重新部署合併成一次
+- 自動測試的 HTTP 層只涵蓋登入與帳號資料搬移，提醒、群組、顯示設定、`/scheduler/due` 沒有在新版 Express 上被真的 client 打過（最終審查 Important #1）。所以部署多兩步：
+  - **部署前**在 VM 上替目前的映像檔加標籤，`deploy.sh` 最後的 `docker image prune -f` 只清沒有標籤的映像檔，加了標籤的舊版就會留著：
+    `docker tag remindme-backend:latest remindme-backend:pre-deps && docker tag remindme-web:latest remindme-web:pre-deps`
+  - **部署後**用已安裝的 0.6.0 桌面版和手機網頁版各點一輪：登入、清單、編輯並儲存、拖拽排序，並等一則提醒到期跳出彈窗（這會打到 `/scheduler/due`）
+  - 有問題要退回：`docker tag remindme-backend:pre-deps remindme-backend:latest && docker tag remindme-web:pre-deps remindme-web:latest`，再執行 `docker compose -f deploy/docker-compose.prod.yml --env-file deploy/.env up -d`。這次沒有 migration，資料庫不用動。確認新版沒問題後，再用 `docker image rm remindme-backend:pre-deps remindme-web:pre-deps` 清掉舊版
 - 桌面版：不單獨發佈，跟自動更新一起放進 0.7.0（Claude 建議的順序：先更新套件，再做自動更新）
 
 ## 留給實作者
