@@ -15,6 +15,12 @@ import {
 } from '@mantine/core';
 import { BellRing, CalendarClock, Info, Sparkles } from 'lucide-react';
 import type { FormState } from './TaskForm';
+import {
+  legacyMonitorMigration,
+  selectedMonitorValue,
+  toMonitorOptions,
+  type MonitorInfo,
+} from '../lib/monitorOptions';
 import { isTauri as runningInTauri } from '../lib/platform';
 import { useIsTauri } from '../lib/platformHooks';
 
@@ -260,13 +266,11 @@ function MonitorMockup({
   );
 }
 
-type MonitorOption = { value: string; label: string };
-
 export function DisplayPanel({ displaySetting, onChange, onSave, form, mobile = false }: Props) {
   // inTauri：是否在桌面 App 裡。瀏覽器（網頁版）不會跳彈窗，只跟桌面 App 有關的選項
   // （目標螢幕、開機自動啟動）整個不顯示，也不呼叫任何 Tauri API。
   const inTauri = useIsTauri();
-  const [monitors, setMonitors] = useState<MonitorOption[]>([]);
+  const [monitors, setMonitors] = useState<MonitorInfo[]>([]);
   const [isTauri, setIsTauri] = useState(false);
   const [autostartEnabled, setAutostartEnabled] = useState(false);
   const [autostartLoading, setAutostartLoading] = useState(true);
@@ -299,22 +303,24 @@ export function DisplayPanel({ displaySetting, onChange, onSave, form, mobile = 
     if (!runningInTauri()) return;
     (async () => {
       try {
-        const { availableMonitors } = await import('@tauri-apps/api/window');
-        const list = await availableMonitors();
+        // 不用 availableMonitors()：它只給 Windows 的顯示器名稱，重開機後可能互換
+        const { invoke } = await import('@tauri-apps/api/core');
+        const list = await invoke<MonitorInfo[]>('list_monitors');
         setIsTauri(true);
-        setMonitors(
-          list.map((m, i) => ({
-            value: m.name ?? `monitor-${i}`,
-            label: m.name
-              ? `${m.name} (${m.size.width}×${m.size.height})`
-              : `螢幕 ${i + 1} (${m.size.width}×${m.size.height})`,
-          })),
-        );
+        setMonitors(list);
       } catch {
         // Not running in Tauri — leave isTauri false
       }
     })();
   }, []);
+
+  // 舊版存的顯示器名稱，清單載入後換成識別碼（選單上看得到是哪台），下次儲存就完成遷移
+  const legacyTarget = displaySetting
+    ? legacyMonitorMigration(displaySetting.targetScreenId ?? null, monitors)
+    : null;
+  useEffect(() => {
+    if (displaySetting && legacyTarget) onChange({ ...displaySetting, targetScreenId: legacyTarget });
+  }, [legacyTarget, displaySetting, onChange]);
 
   return (
     <Stack gap="md">
@@ -383,12 +389,14 @@ export function DisplayPanel({ displaySetting, onChange, onSave, form, mobile = 
                     : '桌面殼層接通後啟用此欄位；屆時將自動列出可用螢幕供選擇'
                 }
                 placeholder={isTauri ? '（預設：主螢幕）' : '桌面版啟用後可選'}
-                data={monitors}
-                value={displaySetting.targetScreenId ?? null}
+                data={toMonitorOptions(monitors)}
+                value={selectedMonitorValue(displaySetting.targetScreenId ?? null, monitors)}
                 onChange={(value) =>
                   onChange({ ...displaySetting, targetScreenId: value ?? null })
                 }
                 disabled={!isTauri || monitors.length === 0}
+                // 點已選中的項目不清空（要清空用右側的 ×），以免「重選一次」反而變成沒選
+                allowDeselect={false}
                 clearable
               />
             ) : null}

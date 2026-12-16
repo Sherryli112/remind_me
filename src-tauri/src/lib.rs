@@ -1,6 +1,7 @@
 mod local_api;
 mod local_scheduler;
 mod local_store;
+mod monitor_id;
 mod popup;
 mod popup_manager;
 mod scheduler;
@@ -52,6 +53,36 @@ fn acknowledge_reminder(
 ) -> Result<(), String> {
     state.pending.lock().unwrap().retain(|r| r.id != id);
     Ok(())
+}
+
+#[derive(serde::Serialize)]
+struct MonitorOption {
+    /// 存進 DisplaySetting.targetScreenId 的值：重開機不變的螢幕識別碼（拿不到時是 name）
+    id: String,
+    /// 系統當下的顯示器名稱，Windows 上重開機後可能變
+    name: String,
+    width: u32,
+    height: u32,
+}
+
+/// 顯示工具「目標螢幕」選單的選項。不用前端的 availableMonitors()：它只給得出會變動的顯示器名稱。
+#[tauri::command]
+fn list_monitors(app: tauri::AppHandle) -> Result<Vec<MonitorOption>, String> {
+    let identities = monitor_id::current_identities();
+    let monitors = app.available_monitors().map_err(|e| e.to_string())?;
+    Ok(monitors
+        .into_iter()
+        .enumerate()
+        .map(|(i, m)| {
+            let name = m.name().cloned().unwrap_or_else(|| format!("monitor-{i}"));
+            MonitorOption {
+                id: monitor_id::option_id(&name, &identities),
+                name,
+                width: m.size().width,
+                height: m.size().height,
+            }
+        })
+        .collect())
 }
 
 #[tauri::command]
@@ -169,6 +200,7 @@ pub fn run() {
             set_autostart,
             get_pending_reminders,
             acknowledge_reminder,
+            list_monitors,
             resize_popup,
             hide_popup,
             show_popup,

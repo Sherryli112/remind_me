@@ -214,7 +214,7 @@ User (1) ──── (0..1) DisplaySetting (1) ──── (*) MascotImage
 | theme | PopupTheme | light |
 | corner | PopupCorner | bottom_right |
 | showContent | Boolean | true |
-| targetScreenId | String? | — |
+| targetScreenId | String? | —（Windows 存螢幕的裝置識別碼，例如 `DISPLAY#ACI20F2#4&305051d6&0&UID41031`；舊資料存 `\\.\DISPLAY1` 這類顯示器名稱，仍照名稱比對） |
 | mascotMode | MascotMode | system |
 | mascotIcon | MascotIcon | bell_ring |
 
@@ -411,6 +411,7 @@ API 位址在**編譯時**決定：Rust 讀 `REMINDME_API_BASE_URL`、前端讀 
 | `get_autostart` / `set_autostart` | 開機自動啟動 |
 | `get_pending_reminders` | 取得待顯示的提醒（彈窗重新載入時用） |
 | `acknowledge_reminder` | 前端處理完一則提醒後從 pending 移除 |
+| `list_monitors` | 顯示設定「目標螢幕」的選項：`{ id, name, width, height }`，`id` 是存進 `targetScreenId` 的值 |
 | `resize_popup` / `hide_popup` / `show_popup` | 控制彈窗視窗 |
 
 ### 平台特殊處理

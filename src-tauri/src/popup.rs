@@ -80,7 +80,10 @@ pub(crate) fn calc_popup_position(
         "[calc_popup_position] requested target_screen_id={target_screen_id:?} available_monitor_names={available_names:?}"
     );
 
+    // 設定存的是穩定識別碼（舊設定是顯示器名稱），先換成當下的顯示器名稱再比對
+    let identities = crate::monitor_id::current_identities();
     let monitor = target_screen_id
+        .map(|target| crate::monitor_id::resolve_target_name(target, &identities))
         .and_then(|name| {
             app.available_monitors()
                 .ok()
