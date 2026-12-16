@@ -1,25 +1,15 @@
-import { rowActivationOpensEditor } from './reminderRow';
+import { rowClickOpensEditor } from './reminderRow';
 
-describe('rowActivationOpensEditor', () => {
-  it('點列開啟', () => {
-    expect(rowActivationOpensEditor(null, false)).toBe(true);
+describe('rowClickOpensEditor', () => {
+  it('點列的空白處開啟', () => {
+    expect(rowClickOpensEditor(null)).toBe(true);
   });
 
-  it('點列內按鈕不開', () => {
-    expect(rowActivationOpensEditor(null, true)).toBe(false);
+  it('點標題（編輯按鈕）開啟；鍵盤 Tab 到標題按 Enter / Space 也是觸發它的點擊', () => {
+    expect(rowClickOpensEditor('edit')).toBe(true);
   });
 
-  it('列本身按 Enter / Space 開啟', () => {
-    expect(rowActivationOpensEditor('Enter', false)).toBe(true);
-    expect(rowActivationOpensEditor(' ', false)).toBe(true);
-  });
-
-  it('焦點在列內按鈕時按 Enter 不開（只觸發該按鈕）', () => {
-    expect(rowActivationOpensEditor('Enter', true)).toBe(false);
-  });
-
-  it('其他按鍵不開', () => {
-    expect(rowActivationOpensEditor('Tab', false)).toBe(false);
-    expect(rowActivationOpensEditor('a', false)).toBe(false);
+  it('點列內其他按鈕（啟用、刪除、拖曳把手）不開，只讓那個按鈕自己動作', () => {
+    expect(rowClickOpensEditor('other')).toBe(false);
   });
 });

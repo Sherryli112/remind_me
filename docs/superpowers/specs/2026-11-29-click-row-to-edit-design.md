@@ -112,3 +112,12 @@
 - 比對函式：雲端 `backend/src/reminders/schedule-change.ts` 的 `scheduleChanged`、本機 `src-tauri/src/local_api.rs` 的 `schedule_changed`
 - **整體審查後追加**：單次提醒的「稍後」不是存在 `snoozeUntil`，而是把 `oneTimeAt` 移到「現在 + 秒數」（帶秒與毫秒）；表單只有分鐘精度，原樣送回會被當成改了時間（提早最多 59 秒，或落在 30 秒觸發視窗外永遠不響）。所以編輯時，表單上沒動過的 `oneTimeAt` / `endAt` 不送（`frontend/src/lib/reminderPayload.ts` 的 `omitUnchangedTimeFields`），由後端 `dto ?? current` 沿用目前的值；編輯期間在彈窗按的延後也因此保留。重新整理還原的草稿沒有打開時的快照，照舊全部送出
 - 底部按鈕列 `z-index: 3`：要高於 Mantine SegmentedControl 的 2（否則捲動時切換鈕會疊在儲存按鈕上），低於彈窗標題列的 1000
+
+## 0.6.0 發佈前的修正（2026-12-16）
+
+上面「實作差異」裡有兩條被這裡取代：
+
+- **提醒列不再設 `role="button"`**：按鈕的子元素對螢幕閱讀器是純展示，列內的啟用、刪除、拖曳把手會讀不到。改成把標題做成「編輯」按鈕（`data-row-edit`，`aria-label` 照舊是「編輯提醒「…」」）。鍵盤 Tab 到標題時整列框起來（`globals.css` 的 `:has(.reminder-row-edit:focus-visible)`），Enter / Space 用原生按鈕行為開啟。滑鼠點整列照舊開啟，點列內其他按鈕不開（`frontend/src/lib/reminderRow.ts` 的 `rowClickOpensEditor`）。Tab 順序變成「拖曳把手 → 標題 → 啟用 → 刪除」
+- **草稿一起存打開時的快照**（`frontend/src/lib/formDraft.ts`）：重新整理還原後，關閉時照樣判斷有沒有改過、要不要確認，沒動過的時間也照樣不送。舊版草稿沒有快照，行為跟以前一樣
+- 關閉淡出期間，彈窗沿用最後一次開著時的標題與表單（`ReminderEditorModal`），不再閃成空白的「新增提醒」
+- 時間欄位（Mantine TimePicker）在彈窗裡按 Esc：第一次只收起下拉選單，再按一次才關彈窗（`frontend/src/components/FormTimePicker.tsx`）。Mantine 的 Select、DateTimePicker 本來就會擋，只有 TimePicker 沒有

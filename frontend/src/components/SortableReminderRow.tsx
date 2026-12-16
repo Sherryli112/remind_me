@@ -1,11 +1,11 @@
 'use client';
 
-import type { CSSProperties, KeyboardEvent, MouseEvent, ReactNode } from 'react';
-import { ActionIcon, Badge, Group, Paper, Stack, Text, Tooltip } from '@mantine/core';
+import type { CSSProperties, MouseEvent, ReactNode } from 'react';
+import { ActionIcon, Badge, Group, Paper, Stack, Text, Tooltip, UnstyledButton } from '@mantine/core';
 import { useSortable } from '@dnd-kit/sortable';
 import { CSS } from '@dnd-kit/utilities';
 import { GripVertical, Power, PowerOff, Trash2 } from 'lucide-react';
-import { rowActivationOpensEditor } from '../lib/reminderRow';
+import { rowClickOpensEditor, type RowClickSource } from '../lib/reminderRow';
 
 type RowDisplayProps = {
   title: string;
@@ -19,7 +19,7 @@ type SortableProps = RowDisplayProps & {
   /** 手機排版：不顯示拖曳把手（手機上停用拖曳排序）、按鈕放大成手指好點的尺寸 */
   mobile?: boolean;
   onToggle: () => void;
-  /** 點整列、或聚焦在列上按 Enter / Space 時開啟編輯 */
+  /** 點整列、或 Tab 到標題按 Enter / Space 時開啟編輯 */
   onEdit: () => void;
   onDelete: () => void;
 };
@@ -49,6 +49,8 @@ const overlayStyle: CSSProperties = {
 type RowContentProps = RowDisplayProps & {
   handle: ReactNode;
   mobile?: boolean;
+  /** 標題做成「編輯」按鈕（拖曳中的漂浮卡片不需要） */
+  editable?: boolean;
   onToggle?: () => void;
   onDelete?: () => void;
 };
@@ -62,24 +64,40 @@ function RowContent({
   onToggle,
   onDelete,
   mobile = false,
+  editable = false,
 }: RowContentProps) {
   // 手機：44px 觸控目標、不顯示 tooltip（觸控沒有 hover，點了只會閃一下）
   const iconSize = mobile ? 'xl' : undefined;
   const glyph = mobile ? 18 : 14;
+  // 用 span：<button> 裡只能放行內元素
+  const titleText = mobile ? (
+    <Text component="span" display="block" fw={600} lineClamp={2}>
+      {title}
+    </Text>
+  ) : (
+    <Text component="span" display="block" fw={600} truncate>
+      {title}
+    </Text>
+  );
   return (
     <Group justify="space-between" align="center" wrap="nowrap" gap="sm">
       {/* grip 放最左邊，cursor 抓著時卡片從 grip 往右延伸，跟閱讀方向一致 */}
       {handle}
       <Stack gap={2} style={{ flex: 1, minWidth: 0 }}>
         <Group gap="xs" wrap="nowrap">
-          {mobile ? (
-            <Text fw={600} lineClamp={2} style={{ minWidth: 0 }}>
-              {title}
-            </Text>
+          {editable ? (
+            // 標題是列的「編輯」按鈕：鍵盤 Tab 聚焦（整列會框起來）、Enter / Space 開啟。
+            // 不把整列設成 role="button"：按鈕的子元素對螢幕閱讀器來說是純展示，列內的啟用、刪除會讀不到
+            <UnstyledButton
+              data-row-edit
+              className="reminder-row-edit"
+              aria-label={`編輯提醒「${title}」`}
+              style={{ minWidth: 0 }}
+            >
+              {titleText}
+            </UnstyledButton>
           ) : (
-            <Text fw={600} truncate>
-              {title}
-            </Text>
+            titleText
           )}
           {!enabled ? (
             <Badge variant="light" color="gray" size="sm">
@@ -141,18 +159,16 @@ export function SortableReminderRow({
     opacity: isDragging ? 0.4 : !enabled ? 0.55 : expired ? 0.78 : 1,
   };
 
-  // 列內的啟用、刪除按鈕與拖曳把手都是 <button>：從它們冒上來的點擊不開編輯
+  // 列內的標題、啟用、刪除與拖曳把手都是 <button>：只有標題（編輯按鈕）冒上來的點擊會開編輯
   function handleClick(event: MouseEvent<HTMLDivElement>) {
     const control = (event.target as HTMLElement).closest('button');
-    const fromInnerControl = control !== null && event.currentTarget.contains(control);
-    if (rowActivationOpensEditor(null, fromInnerControl)) onEdit();
-  }
-
-  // 焦點在列內按鈕上時，Enter 只觸發那個按鈕
-  function handleKeyDown(event: KeyboardEvent<HTMLDivElement>) {
-    if (!rowActivationOpensEditor(event.key, event.target !== event.currentTarget)) return;
-    event.preventDefault(); // Space 不捲動頁面
-    onEdit();
+    const source: RowClickSource =
+      control === null || !event.currentTarget.contains(control)
+        ? null
+        : control.dataset.rowEdit !== undefined
+          ? 'edit'
+          : 'other';
+    if (rowClickOpensEditor(source)) onEdit();
   }
 
   return (
@@ -162,11 +178,7 @@ export function SortableReminderRow({
       radius="md"
       p="sm"
       style={isDragging ? { ...baseStyle, ...placeholderStyle } : baseStyle}
-      role="button"
-      tabIndex={0}
-      aria-label={`編輯提醒「${title}」`}
       onClick={handleClick}
-      onKeyDown={handleKeyDown}
     >
       <RowContent
         title={title}
@@ -176,6 +188,7 @@ export function SortableReminderRow({
         onToggle={onToggle}
         onDelete={onDelete}
         mobile={mobile}
+        editable
         handle={
           mobile ? null : (
           <Tooltip label="拖曳調整優先順序（同群組內）">

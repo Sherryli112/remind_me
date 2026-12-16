@@ -125,10 +125,15 @@ main {
   border-top: 1px solid var(--mantine-color-default-border);
 }
 
-/* 提醒列可用 Tab 聚焦、Enter 開啟編輯：鍵盤操作時要看得到焦點在哪一列 */
-.surface-interactive:focus-visible {
+/* 提醒列的標題是「編輯」按鈕，Tab 聚焦、Enter 開啟：鍵盤操作時把整列框起來，看得到焦點在哪一列 */
+.surface-interactive:has(.reminder-row-edit:focus-visible) {
   outline: 2px solid var(--mantine-color-indigo-5);
   outline-offset: 2px;
+}
+
+/* 框已經畫在整列上，標題按鈕自己的焦點框（Mantine 預設）拿掉，不然會有兩層 */
+.surface-interactive .reminder-row-edit:focus-visible {
+  outline: none;
 }
 
 /* Mantine 元件互動微調：focus 主色微光、Button 按壓回饋、Switch 軌道色彩 */
