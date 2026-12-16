@@ -100,6 +100,7 @@ import {
 import { runMoveToCloud } from '../lib/moveToCloud';
 import { createMoveToCloudDeps, readLocalCounts } from '../lib/moveToCloudDeps';
 import { isTauri } from '../lib/platform';
+import { isOneTimeExpired, msUntilNextExpiry } from '../lib/reminderExpiry';
 import { omitUnchangedTimeFields } from '../lib/reminderPayload';
 import {
   reminderSaveCancelledText,
@@ -221,6 +222,8 @@ export default function Home() {
   const colorScheme = useComputedColorScheme('light');
   const [mounted, setMounted] = useState(false);
   const [reminders, setReminders] = useState<Reminder[]>([]);
+  // 只用來在單次提醒過期的那一刻觸發重繪（見下面的 useEffect）
+  const [expiryTick, setExpiryTick] = useState(0);
   // fetchReminders 現在有好幾個獨立觸發來源（掛載、拖曳排序後、跨視窗事件），
   // 一定會有同時飛在外面的多個請求；用序號確保「比較舊的請求」就算比較晚回來，
   // 也不會蓋掉比較新的結果（例如剛拖曳排序完，卻被較晚回來的舊排序覆蓋回去）。
@@ -560,6 +563,16 @@ export default function Home() {
     return () => unlistenFns.forEach((fn) => fn());
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  // 「已過期」是重繪當下用本機時間算的，到了提醒時間要有東西觸發重繪才會出現。
+  // 雲端通知到期時主畫面會重抓清單，但本機時鐘比雲端慢時，那次重繪還沒過提醒時間；
+  // 停用的提醒、網頁版則完全沒有通知。所以排一個計時器，在最近一則過期的時間點重繪。
+  useEffect(() => {
+    const delay = msUntilNextExpiry(reminders, Date.now());
+    if (delay === null) return;
+    const timer = window.setTimeout(() => setExpiryTick((n) => n + 1), delay);
+    return () => window.clearTimeout(timer);
+  }, [reminders, expiryTick]);
 
   // mount 時若 sessionStorage 有編輯草稿，還原進入編輯頁
   useEffect(() => {
@@ -966,11 +979,7 @@ export default function Home() {
   }
 
   function isReminderExpired(reminder: Reminder) {
-    if (reminder.scheduleType !== 'one_time') return false;
-    if (!reminder.oneTimeAt) return false;
-    const target = new Date(reminder.oneTimeAt).getTime();
-    if (Number.isNaN(target)) return false;
-    return target < Date.now();
+    return isOneTimeExpired(reminder, Date.now());
   }
 
   async function saveDisplaySetting() {
