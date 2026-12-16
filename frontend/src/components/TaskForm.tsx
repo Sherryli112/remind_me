@@ -15,7 +15,8 @@ import {
   Textarea,
   TextInput,
 } from '@mantine/core';
-import { DateTimePicker, TimePicker } from '@mantine/dates';
+import { FormDateTimePicker } from './FormDateTimePicker';
+import { FormTimePicker } from './FormTimePicker';
 import { Sparkles } from 'lucide-react';
 import { StepperNumberInput } from './StepperNumberInput';
 
@@ -210,17 +211,6 @@ function describeInterval(totalMinutes: number) {
   return `${h} 小時 ${m} 分鐘`;
 }
 
-// 'YYYY-MM-DDTHH:MM'（datetime-local 格式）↔ Mantine DateTimePicker 的 'YYYY-MM-DD HH:MM'
-function toPickerDate(local: string): string | null {
-  if (!local) return null;
-  return local.replace('T', ' ');
-}
-
-function fromPickerDate(value: string | null): string {
-  if (!value) return '';
-  return value.replace(' ', 'T').slice(0, 16);
-}
-
 export function toLocalDateTimeString(date: Date): string {
   const offsetMs = date.getTimezoneOffset() * 60 * 1000;
   return new Date(date.getTime() - offsetMs).toISOString().slice(0, 16);
@@ -349,14 +339,12 @@ export function TaskForm({ form, isEditing, onSubmit, onCancel, onChange, errorT
                     ))}
                   </Group>
                 </div>
-                <DateTimePicker
+                <FormDateTimePicker
                   label="提醒時間"
                   placeholder="選擇日期與時間"
                   valueFormat="YYYY/MM/DD hh:mm A"
-                  value={toPickerDate(form.oneTimeAt)}
-                  onChange={(value) =>
-                    onChange({ ...form, oneTimeAt: fromPickerDate(value) })
-                  }
+                  value={form.oneTimeAt}
+                  onChange={(value) => onChange({ ...form, oneTimeAt: value })}
                   clearable
                   required
                   dropdownType={pickerDropdownType}
@@ -413,7 +401,7 @@ export function TaskForm({ form, isEditing, onSubmit, onCancel, onChange, errorT
                 <Text size="xs" c="dimmed">目前每個提醒僅支援一條重複規則。</Text>
 
                 {form.recurrenceMode === 'daily_time' ? (
-                  <TimePicker
+                  <FormTimePicker
                     label="每日時間"
                     withDropdown
                     format="24h"
@@ -456,7 +444,7 @@ export function TaskForm({ form, isEditing, onSubmit, onCancel, onChange, errorT
                         </Text>
                       ) : null}
                     </div>
-                    <TimePicker
+                    <FormTimePicker
                       label="什麼時間？"
                       withDropdown
                       format="24h"
@@ -488,7 +476,7 @@ export function TaskForm({ form, isEditing, onSubmit, onCancel, onChange, errorT
                         ⚠ 短月（如 2 月、4 月小月）若無此日期，該月份會自動跳過提醒。
                       </Text>
                     ) : null}
-                    <TimePicker
+                    <FormTimePicker
                       label="什麼時間？"
                       withDropdown
                       format="24h"
@@ -560,7 +548,7 @@ export function TaskForm({ form, isEditing, onSubmit, onCancel, onChange, errorT
                     />
                     {form.intervalUseWindow ? (
                       <Group grow align="flex-start" wrap="wrap">
-                        <TimePicker
+                        <FormTimePicker
                           label="時段起"
                           withDropdown
                           format="24h"
@@ -571,7 +559,7 @@ export function TaskForm({ form, isEditing, onSubmit, onCancel, onChange, errorT
                             onChange({ ...form, intervalActiveFrom: value.slice(0, 5) })
                           }
                         />
-                        <TimePicker
+                        <FormTimePicker
                           label="時段迄"
                           withDropdown
                           format="24h"
@@ -628,14 +616,12 @@ export function TaskForm({ form, isEditing, onSubmit, onCancel, onChange, errorT
             <Divider label="結束條件（選填）" labelPosition="left" />
 
             <ResponsiveRow mobile={mobile}>
-              <DateTimePicker
+              <FormDateTimePicker
                 label="結束日期"
                 placeholder="不限制請留空"
                 valueFormat="YYYY/MM/DD HH:mm"
-                value={toPickerDate(form.endAt)}
-                onChange={(value) =>
-                  onChange({ ...form, endAt: fromPickerDate(value) })
-                }
+                value={form.endAt}
+                onChange={(value) => onChange({ ...form, endAt: value })}
                 clearable
                 dropdownType={pickerDropdownType}
                 timePickerProps={{ withDropdown: true, format: '24h' }}
