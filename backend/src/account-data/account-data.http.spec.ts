@@ -138,6 +138,14 @@ describe('AccountData HTTP 層', () => {
     expect(res.status).not.toBe(413);
   });
 
+  it('超過 2mb 的請求 → 413（body 大小上限仍有效）', async () => {
+    const res = await request(server())
+      .post('/account/data/validate')
+      .set('Authorization', auth())
+      .send({ ...validBody(), padding: 'x'.repeat(2 * 1024 * 1024 + 1) });
+    expect(res.status).toBe(413);
+  });
+
   it('PUT：service 回傳結果 → 200 並以 (userId, body) 呼叫 replace', async () => {
     const result = {
       groups: 1,
