@@ -3,6 +3,7 @@
 // 新增／編輯提醒的彈窗：桌面版（含 Tauri App）置中蓋在清單上，手機版全螢幕。
 // 關閉（X、Esc、點外面）都走 onClose，由呼叫端決定表單改過時要不要先跳「確定要離開嗎？」。
 import type { ReactNode } from 'react';
+import { useState } from 'react';
 import { Modal, Text } from '@mantine/core';
 
 type Props = {
@@ -16,9 +17,17 @@ type Props = {
 };
 
 export function ReminderEditorModal({ opened, title, mobile, closeOnEscape, onClose, children }: Props) {
+  // 關閉時呼叫端會立刻清掉編輯狀態，但彈窗還有約 200ms 的淡出（手機是滑下）；
+  // 這段期間沿用最後一次開著時的標題與表單，不然會閃成空白的「新增提醒」。
+  const [lastOpen, setLastOpen] = useState({ title, children });
+  if (opened && (lastOpen.title !== title || lastOpen.children !== children)) {
+    setLastOpen({ title, children });
+  }
+  const shown = opened ? { title, children } : lastOpen;
+
   const heading = (
     <Text fw={700} size="lg" c="indigo.8">
-      {title}
+      {shown.title}
     </Text>
   );
 
@@ -34,7 +43,7 @@ export function ReminderEditorModal({ opened, title, mobile, closeOnEscape, onCl
         closeButtonProps={{ size: 'xl', 'aria-label': '關閉' }}
         transitionProps={{ transition: 'slide-up', duration: 200 }}
       >
-        {children}
+        {shown.children}
       </Modal>
     );
   }
@@ -50,7 +59,7 @@ export function ReminderEditorModal({ opened, title, mobile, closeOnEscape, onCl
       title={heading}
       closeButtonProps={{ 'aria-label': '關閉' }}
     >
-      {children}
+      {shown.children}
     </Modal>
   );
 }

@@ -81,6 +81,7 @@ import {
   syncSessionToRust,
 } from '../lib/auth';
 import { localInputToIso } from '../lib/dateInput';
+import { isFormDirty, parseFormDraft, serializeFormDraft } from '../lib/formDraft';
 import {
   MOVE_TO_CLOUD_ARCHIVE_FAILED_TEXT,
   MOVE_TO_CLOUD_CHANGED_TEXT,
@@ -562,26 +563,18 @@ export default function Home() {
 
   // mount 時若 sessionStorage 有編輯草稿，還原進入編輯頁
   useEffect(() => {
-    try {
-      const raw = window.sessionStorage.getItem(SESSION_KEY_FORM_DRAFT);
-      if (!raw) return;
-      const parsed = JSON.parse(raw) as {
-        form?: FormState;
-        editingId?: string | null;
-        selectedGroupId?: string | null;
-      };
-      if (parsed?.form) {
-        // sessionStorage 只能在 mount 後讀，同上
-        // eslint-disable-next-line react-hooks/set-state-in-effect
-        setForm(parsed.form);
-        setEditingId(parsed.editingId ?? null);
-        setSelectedGroupId(parsed.selectedGroupId ?? null);
-        setActiveTool('task');
-        setTaskView('editor');
-      }
-    } catch {
-      // 壞掉的草稿直接忽略
-    }
+    // 壞掉的草稿直接忽略
+    const draft = parseFormDraft<FormState>(window.sessionStorage.getItem(SESSION_KEY_FORM_DRAFT));
+    if (!draft) return;
+    // 打開時的快照一起還原：關閉時才會判斷出有改過而跳確認，沒動過的時間也照樣不送
+    formSnapshotRef.current = draft.snapshot;
+    // sessionStorage 只能在 mount 後讀，同上
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    setForm(draft.form);
+    setEditingId(draft.editingId);
+    setSelectedGroupId(draft.selectedGroupId);
+    setActiveTool('task');
+    setTaskView('editor');
   }, []);
 
   // 在編輯頁時持續把表單寫進 sessionStorage，離開編輯頁清掉
@@ -592,7 +585,7 @@ export default function Home() {
     }
     window.sessionStorage.setItem(
       SESSION_KEY_FORM_DRAFT,
-      JSON.stringify({ form, editingId, selectedGroupId }),
+      serializeFormDraft({ form, editingId, selectedGroupId, snapshot: formSnapshotRef.current }),
     );
   }, [form, editingId, selectedGroupId, taskView]);
 
@@ -827,17 +820,10 @@ export default function Home() {
     formSnapshotRef.current = built;
   }
 
-  function isFormDirty() {
-    return (
-      formSnapshotRef.current !== null &&
-      JSON.stringify(form) !== JSON.stringify(formSnapshotRef.current)
-    );
-  }
-
   // 提醒編輯到一半（不管是按返回鈕，還是從側邊欄切去其他工具）都算「離開編輯畫面」，
   // 共用同一個防呆：內容有改過才跳確認，沒改過就直接放行。
   function confirmLeaveEditor(onLeave: () => void) {
-    if (taskView !== 'editor' || !isFormDirty()) return onLeave();
+    if (taskView !== 'editor' || !isFormDirty(form, formSnapshotRef.current)) return onLeave();
     if (leaveConfirmOpen) return; // 已經在問了，不疊第二個確認
     setLeaveConfirmOpen(true);
     modals.openConfirmModal({
